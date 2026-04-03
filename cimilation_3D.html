@@ -1,0 +1,3073 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Route Intelligente ESP32 — Simulateur 3D v6.1</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+/* ══ CSS VARIABLES — NIGHT MODE (default) ══ */
+:root{
+  --neon-cyan:#00f5ff;
+  --neon-green:#39ff14;
+  --neon-red:#ff3131;
+  --neon-orange:#ff8c00;
+  --neon-yellow:#ffe000;
+  --bg-dark:#050810;
+  --bg-panel:#0a0f1e;
+  --bg-card:#0d1428;
+  --border-glow:rgba(0,245,255,0.3);
+  --text-dim:#4a6fa5;
+  --text-main:#c8d8f0;
+  --header-bg:linear-gradient(90deg,#050810 0%,#0a1530 50%,#050810 100%);
+  --canvas-bg:#050810;
+  --park-libre-bg:#0a0f1e;
+  --park-occupe-bg:#0a0f1e;
+  --panel-title-color:var(--neon-cyan);
+  --card-border:rgba(0,245,255,0.12);
+  --led-bar-bg:#0a0f1e;
+  --slot-libre-border:rgba(57,255,20,0.5);
+  --slot-occupe-border:rgba(255,49,49,0.5);
+  --bottom-bar-bg:var(--bg-panel);
+  --overlay-badge-bg:rgba(5,8,16,0.85);
+  --overlay-badge-border:rgba(0,245,255,0.25);
+  --overlay-badge-color:var(--neon-cyan);
+}
+/* ══ DAY MODE VARIABLES ══ */
+body.day-mode{
+  --bg-dark:#d6e8f5;
+  --bg-panel:#e8f2fb;
+  --bg-card:#f0f7ff;
+  --border-glow:rgba(0,120,200,0.35);
+  --text-dim:#5a7a9a;
+  --text-main:#1a2a3a;
+  --header-bg:linear-gradient(90deg,#b8d8f0 0%,#d0e8ff 50%,#b8d8f0 100%);
+  --canvas-bg:#87CEEB;
+  --park-libre-bg:#e8fff0;
+  --park-occupe-bg:#fff0f0;
+  --panel-title-color:#0066aa;
+  --card-border:rgba(0,120,200,0.22);
+  --led-bar-bg:#d0e4f0;
+  --slot-libre-border:rgba(0,160,60,0.6);
+  --slot-occupe-border:rgba(200,0,0,0.5);
+  --bottom-bar-bg:#d0e4f0;
+  --overlay-badge-bg:rgba(220,240,255,0.9);
+  --overlay-badge-border:rgba(0,120,200,0.4);
+  --overlay-badge-color:#004488;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg-dark);
+  color:var(--text-main);
+  font-family:'Rajdhani',sans-serif;
+  font-size:15px;
+  overflow-x:hidden;
+  min-height:100vh;
+  transition:background 0.5s, color 0.3s;
+}
+body::before{
+  content:'';
+  position:fixed;
+  inset:0;
+  background:
+    radial-gradient(ellipse at 20% 10%, rgba(0,100,255,0.08) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 90%, rgba(0,245,255,0.05) 0%, transparent 50%);
+  pointer-events:none;
+  z-index:0;
+  transition:opacity 0.5s;
+}
+body.day-mode::before{opacity:0}
+
+/* ── HEADER ── */
+header{
+  position:relative;z-index:10;
+  background:var(--header-bg);
+  border-bottom:1px solid var(--border-glow);
+  padding:10px 16px;
+  display:flex;align-items:center;justify-content:space-between;
+  flex-wrap:wrap;gap:8px;
+  transition:background 0.5s, border-color 0.3s;
+}
+header h1{
+  font-family:'Orbitron',monospace;
+  font-size:clamp(12px,2vw,20px);
+  font-weight:900;
+  color:var(--neon-cyan);
+  text-shadow:0 0 20px rgba(0,245,255,0.7);
+  letter-spacing:2px;
+  transition:color 0.3s, text-shadow 0.3s;
+}
+body.day-mode header h1{color:#003b8a;text-shadow:0 1px 3px rgba(0,60,140,0.3)}
+.status-badge{
+  display:inline-flex;align-items:center;gap:6px;
+  background:rgba(57,255,20,0.1);
+  border:1px solid rgba(57,255,20,0.4);
+  border-radius:20px;padding:4px 12px;
+  font-size:11px;color:var(--neon-green);
+  font-family:'Orbitron',monospace;
+  white-space:nowrap;
+  transition:all 0.3s;
+}
+body.day-mode .status-badge{background:rgba(0,160,60,0.12);border-color:rgba(0,160,60,0.5);color:#006a20}
+.pulse-dot{
+  width:8px;height:8px;border-radius:50%;
+  background:var(--neon-green);
+  animation:pulse-anim 1.4s ease-in-out infinite;
+  flex-shrink:0;
+}
+body.day-mode .pulse-dot{background:#00aa30}
+@keyframes pulse-anim{
+  0%,100%{box-shadow:0 0 4px var(--neon-green);opacity:1}
+  50%{box-shadow:0 0 14px var(--neon-green);opacity:.6}
+}
+.uptime{font-family:'Orbitron',monospace;font-size:10px;color:var(--text-dim);letter-spacing:1px}
+
+/* ── RESPONSIVE LAYOUT ── */
+.main-wrapper{
+  position:relative;z-index:1;
+  display:grid;
+  grid-template-columns:clamp(200px,22vw,270px) 1fr clamp(200px,22vw,270px);
+  grid-template-rows:1fr auto;
+  gap:0;
+  height:calc(100vh - 60px);
+  overflow:hidden;
+}
+/* Tablet: hide side panels, show collapsible drawer */
+@media(max-width:1100px){
+  .main-wrapper{
+    grid-template-columns:1fr;
+    grid-template-rows:1fr auto auto;
+    height:auto;
+    min-height:calc(100vh - 60px);
+  }
+  .side-panel{
+    display:none!important;
+  }
+  #canvas-wrap{min-height:55vw!important;}
+  .mobile-drawer{display:flex!important;}
+  .bottom-bar{flex-direction:column;align-items:flex-start;gap:8px;}
+  .sensor-row{gap:6px}
+  .sensor-chip{font-size:9px;padding:3px 7px;}
+}
+@media(max-width:600px){
+  header{padding:8px 10px;}
+  header h1{font-size:11px;letter-spacing:1px;}
+  .status-badge{font-size:9px;padding:3px 8px;}
+  #canvas-wrap{min-height:60vw!important;}
+  .canvas-overlay{top:6px!important;left:6px!important;gap:4px!important;}
+  .overlay-badge{font-size:8px!important;padding:2px 7px!important;letter-spacing:.5px!important;}
+  .camera-hint{font-size:9px;padding:4px 8px;}
+  .bottom-bar{padding:8px 10px;}
+}
+
+/* Mobile drawer for panels */
+.mobile-drawer{
+  display:none;
+  flex-direction:column;
+  background:var(--bg-panel);
+  border-top:1px solid var(--border-glow);
+  transition:background 0.3s, border-color 0.3s;
+}
+.drawer-tabs{
+  display:flex;border-bottom:1px solid var(--border-glow);
+}
+.drawer-tab{
+  flex:1;padding:8px 4px;text-align:center;
+  font-family:'Orbitron',monospace;font-size:9px;letter-spacing:1px;
+  color:var(--text-dim);cursor:pointer;
+  border:none;background:transparent;
+  transition:all .2s;
+}
+.drawer-tab.active{color:var(--neon-cyan);border-bottom:2px solid var(--neon-cyan)}
+body.day-mode .drawer-tab.active{color:#003b8a;border-bottom-color:#003b8a}
+.drawer-content{
+  padding:12px 16px;
+  max-height:280px;overflow-y:auto;
+}
+.drawer-section{display:none}
+.drawer-section.active{display:block}
+
+/* ── SIDE PANELS ── */
+.side-panel{
+  background:var(--bg-panel);
+  border-right:1px solid var(--border-glow);
+  padding:clamp(8px,1.2vw,16px);
+  display:flex;flex-direction:column;gap:10px;
+  overflow-y:auto;
+  overflow-x:hidden;
+  max-height:calc(100vh - 60px);
+  transition:background 0.3s, border-color 0.3s;
+}
+.side-panel.right{border-right:none;border-left:1px solid var(--border-glow)}
+
+.panel-title{
+  font-family:'Orbitron',monospace;
+  font-size:clamp(9px,0.8vw,11px);letter-spacing:1.5px;
+  color:var(--panel-title-color);
+  text-transform:uppercase;
+  border-bottom:1px solid var(--border-glow);
+  padding-bottom:6px;margin-bottom:2px;
+  transition:color 0.3s;
+}
+
+/* ── CARDS ── */
+.info-card{
+  background:var(--bg-card);
+  border:1px solid var(--card-border);
+  border-radius:8px;padding:clamp(7px,1vw,12px);
+  position:relative;overflow:hidden;
+  transition:background 0.3s, border-color 0.3s;
+}
+.info-card::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--neon-cyan),transparent);
+  opacity:0.5;transition:opacity 0.3s;
+}
+body.day-mode .info-card::before{background:linear-gradient(90deg,transparent,#0066cc,transparent);opacity:0.3}
+.card-label{font-size:clamp(9px,0.75vw,11px);letter-spacing:1px;color:var(--text-dim);text-transform:uppercase}
+.card-value{
+  font-family:'Orbitron',monospace;
+  font-size:clamp(18px,1.8vw,26px);font-weight:700;
+  color:var(--neon-cyan);
+  text-shadow:0 0 10px rgba(0,245,255,0.5);
+  transition:color 0.3s;
+}
+body.day-mode .card-value{color:#003b8a;text-shadow:none}
+.card-sub{font-size:clamp(10px,0.8vw,12px);color:var(--text-dim);margin-top:2px}
+
+/* ── PARKING GRID ── */
+.parking-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.park-slot{
+  background:var(--bg-card);
+  border:1px solid;
+  border-radius:6px;padding:clamp(5px,0.6vw,9px) 4px;
+  text-align:center;cursor:pointer;
+  transition:all .3s cubic-bezier(.4,0,.2,1);
+  position:relative;overflow:hidden;
+}
+.park-slot.libre{
+  border-color:var(--slot-libre-border);
+  box-shadow:0 0 8px rgba(57,255,20,0.15);
+  background:var(--park-libre-bg);
+}
+.park-slot.occupe{
+  border-color:var(--slot-occupe-border);
+  box-shadow:0 0 8px rgba(255,49,49,0.15);
+  background:var(--park-occupe-bg);
+}
+body.day-mode .park-slot.libre{box-shadow:0 2px 8px rgba(0,160,60,0.2)}
+body.day-mode .park-slot.occupe{box-shadow:0 2px 8px rgba(200,0,0,0.15)}
+.park-slot:hover{transform:scale(1.04);filter:brightness(1.15)}
+.slot-id{font-family:'Orbitron',monospace;font-size:clamp(10px,0.9vw,13px);font-weight:700}
+.park-slot.libre .slot-id{color:var(--neon-green)}
+.park-slot.occupe .slot-id{color:var(--neon-red)}
+body.day-mode .park-slot.libre .slot-id{color:#007a20}
+body.day-mode .park-slot.occupe .slot-id{color:#aa0000}
+.slot-status{font-size:clamp(8px,0.65vw,10px);letter-spacing:0.5px;margin-top:2px}
+.park-slot.libre .slot-status{color:#1a8c12}
+.park-slot.occupe .slot-status{color:#8c1212}
+body.day-mode .park-slot.libre .slot-status{color:#005a15}
+body.day-mode .park-slot.occupe .slot-status{color:#880000}
+.slot-dist{font-size:clamp(8px,0.65vw,10px);color:var(--text-dim);margin-top:1px;font-family:'Orbitron',monospace}
+.car-icon{font-size:clamp(13px,1.2vw,17px);display:block;margin-bottom:2px}
+
+/* ── EFFECT CONTROLS ── */
+.effect-btn{
+  background:var(--bg-card);
+  border:1px solid var(--card-border);
+  color:var(--text-dim);border-radius:6px;
+  padding:clamp(5px,0.6vw,9px) clamp(6px,0.7vw,10px);cursor:pointer;
+  width:100%;text-align:left;
+  font-family:'Rajdhani',sans-serif;font-size:clamp(11px,0.9vw,13px);
+  transition:all .2s;display:flex;align-items:center;gap:7px;
+}
+.effect-btn:hover{border-color:var(--neon-cyan);color:var(--neon-cyan);background:rgba(0,245,255,0.05)}
+body.day-mode .effect-btn:hover{border-color:#0055aa;color:#0055aa;background:rgba(0,85,170,0.05)}
+.effect-btn.active{
+  border-color:var(--neon-cyan);
+  color:var(--neon-cyan);
+  background:rgba(0,245,255,0.08);
+  box-shadow:0 0 10px rgba(0,245,255,0.15);
+}
+body.day-mode .effect-btn.active{border-color:#0055aa;color:#0055aa;background:rgba(0,85,170,0.1);box-shadow:none}
+.eff-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+
+/* ── LED STATUS BARS ── */
+.led-bar-wrap{margin-bottom:7px}
+.led-bar-label{font-size:clamp(8px,0.65vw,10px);letter-spacing:0.8px;color:var(--text-dim);text-transform:uppercase;margin-bottom:3px;display:flex;justify-content:space-between}
+.led-bar{height:6px;border-radius:3px;overflow:hidden;background:var(--led-bar-bg);border:1px solid rgba(255,255,255,0.05);transition:background 0.3s}
+.led-bar-fill{height:100%;border-radius:3px;transition:width .5s;position:relative}
+.led-bar-fill::after{content:'';position:absolute;right:0;top:0;bottom:0;width:8px;background:rgba(255,255,255,0.4);border-radius:0 3px 3px 0;filter:blur(2px)}
+
+/* ── 3D CANVAS ── */
+#canvas-wrap{
+  position:relative;
+  background:var(--canvas-bg);
+  overflow:hidden;
+  cursor:grab;
+  min-height:480px;
+  transition:background 0.5s;
+}
+#canvas-wrap:active{cursor:grabbing}
+#three-canvas{display:block;width:100%!important;height:100%!important}
+
+.canvas-overlay{
+  position:absolute;top:10px;left:10px;
+  display:flex;gap:6px;flex-wrap:wrap;
+  pointer-events:none;
+  z-index:5;
+}
+.overlay-badge{
+  background:var(--overlay-badge-bg);
+  border:1px solid var(--overlay-badge-border);
+  border-radius:4px;padding:4px 10px;
+  font-family:'Orbitron',monospace;font-size:10px;
+  color:var(--overlay-badge-color);letter-spacing:1px;
+  pointer-events:all;cursor:pointer;
+  transition:all .2s;
+  white-space:nowrap;
+  backdrop-filter:blur(4px);
+}
+.overlay-badge:hover{border-color:var(--neon-cyan);background:rgba(0,245,255,0.1)}
+body.day-mode .overlay-badge:hover{border-color:#0044aa;background:rgba(0,68,170,0.12)}
+
+.camera-hint{
+  position:absolute;bottom:10px;right:10px;
+  background:rgba(5,8,16,0.7);
+  border:1px solid rgba(255,255,255,0.08);
+  border-radius:6px;padding:5px 10px;
+  font-size:9px;color:#3a5a7a;letter-spacing:.5px;
+  pointer-events:none;z-index:5;
+  transition:background 0.3s;
+}
+body.day-mode .camera-hint{background:rgba(200,225,255,0.75);color:#3a6a9a;border-color:rgba(0,100,200,0.2)}
+
+/* ── BOTTOM BAR ── */
+.bottom-bar{
+  grid-column:1/-1;
+  background:var(--bottom-bar-bg);
+  border-top:1px solid var(--border-glow);
+  padding:10px 16px;
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  transition:background 0.3s, border-color 0.3s;
+  z-index:5;
+}
+.sensor-row{display:flex;gap:8px;flex-wrap:wrap}
+.sensor-chip{
+  display:inline-flex;align-items:center;gap:5px;
+  background:var(--bg-card);border:1px solid rgba(255,255,255,0.08);
+  border-radius:4px;padding:4px 9px;font-size:clamp(9px,0.8vw,11px);
+  font-family:'Orbitron',monospace;
+  transition:all .3s;
+  white-space:nowrap;
+}
+.sensor-chip.active{border-color:rgba(0,245,255,0.4);color:var(--neon-cyan)}
+.sensor-chip.triggered{border-color:rgba(255,140,0,0.6);color:var(--neon-orange);box-shadow:0 0 8px rgba(255,140,0,0.2)}
+body.day-mode .sensor-chip.active{border-color:rgba(0,100,200,0.5);color:#004488}
+body.day-mode .sensor-chip.triggered{border-color:rgba(200,90,0,0.6);color:#aa4400;box-shadow:none}
+.sensor-dot{width:7px;height:7px;border-radius:50%;background:#1a2a3a;flex-shrink:0}
+.sensor-chip.active .sensor-dot{background:var(--neon-cyan);box-shadow:0 0 6px var(--neon-cyan)}
+.sensor-chip.triggered .sensor-dot{background:var(--neon-orange);box-shadow:0 0 6px var(--neon-orange);animation:pulse-anim .8s infinite}
+body.day-mode .sensor-chip.active .sensor-dot{background:#0066cc;box-shadow:none}
+body.day-mode .sensor-chip.triggered .sensor-dot{background:#cc5500;box-shadow:none}
+
+/* ── CONTROLS ── */
+.ctrl-btn{
+  background:transparent;
+  border:1px solid rgba(0,245,255,0.25);
+  color:var(--neon-cyan);border-radius:6px;
+  padding:clamp(6px,0.6vw,9px) clamp(8px,0.8vw,14px);cursor:pointer;
+  font-family:'Orbitron',monospace;font-size:clamp(9px,0.75vw,11px);letter-spacing:0.8px;
+  transition:all .2s;width:100%;
+}
+.ctrl-btn:hover{background:rgba(0,245,255,0.08);box-shadow:0 0 12px rgba(0,245,255,0.2)}
+.ctrl-btn.danger{border-color:rgba(255,49,49,0.4);color:var(--neon-red)}
+.ctrl-btn.danger:hover{background:rgba(255,49,49,0.08);box-shadow:0 0 12px rgba(255,49,49,0.2)}
+.ctrl-btn.success{border-color:rgba(57,255,20,0.4);color:var(--neon-green)}
+.ctrl-btn.success:hover{background:rgba(57,255,20,0.08)}
+body.day-mode .ctrl-btn{border-color:rgba(0,100,200,0.35);color:#003b8a}
+body.day-mode .ctrl-btn:hover{background:rgba(0,100,200,0.08);box-shadow:none}
+body.day-mode .ctrl-btn.danger{border-color:rgba(180,0,0,0.4);color:#aa0000}
+body.day-mode .ctrl-btn.success{border-color:rgba(0,140,40,0.4);color:#006620}
+
+/* ── SPEED CONTROL ── */
+.speed-wrap{display:flex;align-items:center;gap:8px}
+.speed-wrap label{font-size:9px;letter-spacing:1px;color:var(--text-dim);white-space:nowrap}
+input[type=range].neon-range{
+  -webkit-appearance:none;height:4px;border-radius:2px;
+  background:linear-gradient(90deg,var(--neon-cyan) var(--val,50%),#1a2a3a var(--val,50%));
+  outline:none;cursor:pointer;flex:1;min-width:0;
+}
+input[type=range].neon-range::-webkit-slider-thumb{
+  -webkit-appearance:none;width:14px;height:14px;border-radius:50%;
+  background:var(--neon-cyan);box-shadow:0 0 8px var(--neon-cyan);cursor:pointer;
+}
+body.day-mode input[type=range].neon-range{background:linear-gradient(90deg,#0055cc var(--val,50%),#b0c8e0 var(--val,50%))}
+body.day-mode input[type=range].neon-range::-webkit-slider-thumb{background:#0055cc;box-shadow:none}
+
+/* ── STATS MINI ── */
+.mini-stats{display:flex;gap:12px;flex-wrap:wrap}
+.mini-stat{text-align:center}
+.mini-stat-val{font-family:'Orbitron',monospace;font-size:clamp(13px,1.2vw,18px);font-weight:700;color:var(--neon-cyan);transition:color 0.3s}
+body.day-mode .mini-stat-val{color:#003b8a}
+.mini-stat-lbl{font-size:clamp(8px,0.65vw,10px);letter-spacing:1px;color:var(--text-dim)}
+
+/* ── CROSSROAD INDICATOR ── */
+.cross-light{
+  display:inline-flex;gap:5px;align-items:center;
+  background:var(--bg-card);border:1px solid rgba(255,255,255,0.1);
+  border-radius:20px;padding:4px 10px;
+  transition:background 0.3s;
+}
+body.day-mode .cross-light{border-color:rgba(0,100,200,0.2)}
+.cl-dot{width:12px;height:12px;border-radius:50%;background:#1a2a3a;transition:all .3s}
+body.day-mode .cl-dot{background:#b0c0d0}
+.cl-dot.on-r{background:#ff3131;box-shadow:0 0 10px #ff3131}
+.cl-dot.on-y{background:#ffe000;box-shadow:0 0 10px #ffe000}
+.cl-dot.on-g{background:#39ff14;box-shadow:0 0 10px #39ff14}
+body.day-mode .cl-dot.on-r{box-shadow:0 0 6px rgba(255,49,49,0.5)}
+body.day-mode .cl-dot.on-y{box-shadow:0 0 6px rgba(255,224,0,0.5)}
+body.day-mode .cl-dot.on-g{box-shadow:0 0 6px rgba(57,255,20,0.5)}
+
+/* ── TOAST ── */
+.toast-box{
+  position:fixed;bottom:80px;right:16px;z-index:9999;
+  display:flex;flex-direction:column;gap:5px;
+  pointer-events:none;max-width:260px;
+}
+.toast-item{
+  background:var(--bg-card);
+  border:1px solid var(--border-glow);
+  border-radius:6px;padding:8px 14px;
+  font-size:11px;color:var(--neon-cyan);
+  animation:toast-in .3s ease,toast-out .3s ease 2.7s forwards;
+  box-shadow:0 0 20px rgba(0,245,255,0.15);
+  transition:background 0.3s, color 0.3s;
+}
+body.day-mode .toast-item{background:#e0eefc;color:#003b8a;border-color:rgba(0,80,200,0.3);box-shadow:0 2px 12px rgba(0,80,200,0.1)}
+@keyframes toast-in{from{transform:translateX(40px);opacity:0}to{transform:translateX(0);opacity:1}}
+@keyframes toast-out{to{transform:translateX(40px);opacity:0}}
+
+/* ── GLITCH TITLE ── */
+@keyframes glitch{
+  0%,100%{text-shadow:0 0 20px rgba(0,245,255,0.7)}
+  33%{text-shadow:-2px 0 rgba(255,49,49,0.8),2px 0 rgba(0,245,255,0.8)}
+  66%{text-shadow:2px 0 rgba(255,49,49,0.8),-2px 0 rgba(0,245,255,0.8)}
+}
+body:not(.day-mode) header h1{animation:glitch 4s ease-in-out infinite}
+
+/* ── PARKING ANIMATION ── */
+@keyframes car-enter{
+  from{opacity:0;transform:scaleX(0.5)}
+  to{opacity:1;transform:scaleX(1)}
+}
+@keyframes car-exit{
+  from{opacity:1}
+  to{opacity:0}
+}
+
+/* ── SCROLLBAR STYLE ── */
+.side-panel::-webkit-scrollbar,.drawer-content::-webkit-scrollbar{width:4px}
+.side-panel::-webkit-scrollbar-track,.drawer-content::-webkit-scrollbar-track{background:transparent}
+.side-panel::-webkit-scrollbar-thumb,.drawer-content::-webkit-scrollbar-thumb{background:rgba(0,245,255,0.2);border-radius:2px}
+body.day-mode .side-panel::-webkit-scrollbar-thumb{background:rgba(0,80,200,0.2)}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>⬡ SMART ROAD ESP32</h1>
+    <div class="uptime" id="uptime-display">UPTIME: 00:00:00</div>
+  </div>
+  <div class="d-flex align-items-center gap-3 flex-wrap">
+    <div class="cross-light" title="Feux de croisement">
+      <div class="cl-dot" id="tl-r"></div>
+      <div class="cl-dot" id="tl-y"></div>
+      <div class="cl-dot" id="tl-g"></div>
+    </div>
+    <div class="status-badge">
+      <span class="pulse-dot"></span>
+      <span id="sys-status">SYSTÈME ACTIF</span>
+    </div>
+    <div class="status-badge" style="border-color:rgba(255,140,0,0.4);background:rgba(255,140,0,0.08);color:var(--neon-orange)">
+      WiFi: SmartRoad_AP
+    </div>
+  </div>
+</header>
+
+<div class="main-wrapper">
+
+  <!-- ══ PANNEAU GAUCHE ══ -->
+  <aside class="side-panel">
+
+    <div class="panel-title">⬡ Capteurs Parking</div>
+    <div class="info-card">
+      <div class="card-label">Places disponibles</div>
+      <div class="card-value" id="free-count">4</div>
+      <div class="card-sub">sur 6 places totales</div>
+      <div style="margin-top:8px">
+        <div class="led-bar-wrap">
+          <div class="led-bar"><div class="led-bar-fill" id="park-bar" style="width:66%;background:linear-gradient(90deg,#39ff14,#00f5ff)"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="parking-grid" id="parking-grid">
+      <!-- généré par JS -->
+    </div>
+
+    <div class="panel-title" style="margin-top:4px">⬡ Distances capteurs</div>
+    <div class="info-card" style="padding:10px">
+      <div id="dist-list" style="display:flex;flex-direction:column;gap:4px"></div>
+    </div>
+
+    <div class="panel-title" style="margin-top:4px">⬡ Feux croisement</div>
+    <div class="info-card">
+      <div class="d-flex gap-2 flex-wrap">
+        <button class="effect-btn active" onclick="setTraffic('auto')">
+          <span class="eff-dot" style="background:#39ff14"></span>Auto cyclique
+        </button>
+        <button class="effect-btn" onclick="setTraffic('manual')">
+          <span class="eff-dot" style="background:#ffe000"></span>Manuel
+        </button>
+      </div>
+      <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px" id="manual-lights" class="d-none">
+        <button class="ctrl-btn danger" onclick="forceLight('r')">ROUGE</button>
+        <button class="ctrl-btn" style="border-color:rgba(255,224,0,0.4);color:var(--neon-yellow)" onclick="forceLight('y')">ORANGE</button>
+        <button class="ctrl-btn success" onclick="forceLight('g')">VERT</button>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ══ CANVAS 3D ══ -->
+  <main id="canvas-wrap">
+    <canvas id="three-canvas"></canvas>
+    <div class="canvas-overlay">
+      <div class="overlay-badge" onclick="resetCamera()">⟳ Caméra</div>
+      <div class="overlay-badge" onclick="toggleOrbit()">⟁ Orbite</div>
+      <div class="overlay-badge" id="day-mode-btn" onclick="toggleDayMode()">☀ Jour</div>
+      <div class="overlay-badge" id="view-mode-btn" onclick="cycleView()">Vue ISO</div>
+    </div>
+    <div class="camera-hint">🖱 Glisser / Molette pour zoomer</div>
+  </main>
+
+  <!-- ══ PANNEAU DROIT ══ -->
+  <aside class="side-panel right">
+
+    <div class="panel-title">⬡ Effets LED Route</div>
+    <div style="display:flex;flex-direction:column;gap:6px" id="effect-buttons">
+      <button class="effect-btn active" id="eff-rainbow" onclick="setEffect('rainbow')">
+        <span class="eff-dot" style="background:linear-gradient(90deg,red,orange,yellow,green,cyan)"></span>Arc-en-ciel
+      </button>
+      <button class="effect-btn" id="eff-wave" onclick="setEffect('wave')">
+        <span class="eff-dot" style="background:#ff8c00"></span>Vague orange
+      </button>
+      <button class="effect-btn" id="eff-blink" onclick="setEffect('blink')">
+        <span class="eff-dot" style="background:#ff3131"></span>Parking plein
+      </button>
+      <button class="effect-btn" id="eff-emergency" onclick="setEffect('emergency')">
+        <span class="eff-dot" style="background:linear-gradient(90deg,#ff3131,#0055ff)"></span>Urgence
+      </button>
+      <button class="effect-btn" id="eff-chase" onclick="setEffect('chase')">
+        <span class="eff-dot" style="background:#00f5ff"></span>Chenillard cyan
+      </button>
+    </div>
+
+    <div class="panel-title" style="margin-top:4px">⬡ Bandes LED</div>
+    <div class="info-card">
+      <div class="led-bar-wrap">
+        <div class="led-bar-label"><span>Bande 1 — Voie droite</span><span id="b1-lbl" style="color:var(--neon-red)">ROUGE</span></div>
+        <div class="led-bar"><div class="led-bar-fill" id="b1-bar" style="width:100%;background:#ff3131"></div></div>
+      </div>
+      <div class="led-bar-wrap">
+        <div class="led-bar-label"><span>Bande 2 — Milieu</span><span id="b2-lbl" style="color:#fff">BLANC</span></div>
+        <div class="led-bar"><div class="led-bar-fill" id="b2-bar" style="width:100%;background:#ffffff"></div></div>
+      </div>
+      <div class="led-bar-wrap">
+        <div class="led-bar-label"><span>Bande 3 — Voie gauche</span><span id="b3-lbl" style="color:var(--neon-green)">VERT</span></div>
+        <div class="led-bar"><div class="led-bar-fill" id="b3-bar" style="width:100%;background:#39ff14"></div></div>
+      </div>
+    </div>
+
+    <div class="panel-title" style="margin-top:4px">⬡ Statistiques</div>
+    <div class="info-card">
+      <div class="mini-stats">
+        <div class="mini-stat">
+          <div class="mini-stat-val" id="stat-cars">2</div>
+          <div class="mini-stat-lbl">Voitures</div>
+        </div>
+        <div class="mini-stat">
+          <div class="mini-stat-val" id="stat-peds">0</div>
+          <div class="mini-stat-lbl">Piétons</div>
+        </div>
+        <div class="mini-stat">
+          <div class="mini-stat-val" id="stat-events">0</div>
+          <div class="mini-stat-lbl">Événements</div>
+        </div>
+        <div class="mini-stat">
+          <div class="mini-stat-val" id="stat-fps">--</div>
+          <div class="mini-stat-lbl">FPS</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-title" style="margin-top:4px">⬡ Feux piétons</div>
+    <div class="info-card" style="padding:8px 10px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px">
+        <div id="ped-light-dot" style="width:12px;height:12px;border-radius:50%;background:#ff3131;box-shadow:0 0 8px #ff3131;flex-shrink:0;transition:all .3s"></div>
+        <div style="font-family:'Orbitron',monospace;font-size:10px" id="ped-light-label">PIÉTONS: ATTENTE</div>
+      </div>
+      <div style="font-size:9px;color:var(--text-dim)" id="ped-status-label">0 piéton(s) en traversée</div>
+    </div>
+
+    <div class="panel-title" style="margin-top:4px">⬡ Simulation</div>
+    <div class="d-flex flex-column gap-2">
+      <button class="ctrl-btn success" onclick="addCar()">+ Ajouter voiture</button>
+      <button class="ctrl-btn" onclick="simulateArrival()">🚗 Simuler arrivée</button>
+      <button class="ctrl-btn danger" onclick="clearCars()">✕ Effacer voitures</button>
+      <button class="ctrl-btn" onclick="parkRandom()">⬜ Garer aléatoire</button>
+      <button class="ctrl-btn danger" onclick="triggerEmergency()">🚨 Mode urgence</button>
+      <button class="ctrl-btn" id="smart-car-btn" onclick="toggleSmartCar()" style="border-color:rgba(0,245,255,0.5);color:var(--neon-cyan);background:rgba(0,245,255,0.05)">🤖 Voiture Intelligente</button>
+    </div>
+
+    <div class="panel-title" style="margin-top:4px">⬡ Statut Voiture IA</div>
+    <div class="info-card" id="smart-status-card">
+      <div style="font-size:9px;letter-spacing:1px;color:var(--text-dim);margin-bottom:4px">PHASE</div>
+      <div id="smart-phase-label" style="font-family:'Orbitron',monospace;font-size:11px;color:var(--neon-cyan)">INACTIF</div>
+      <div style="font-size:9px;letter-spacing:1px;color:var(--text-dim);margin-top:6px;margin-bottom:3px">CAPTEUR HC-SR04</div>
+      <div id="smart-sensor-label" style="font-family:'Orbitron',monospace;font-size:11px;color:#39ff14">EN ATTENTE</div>
+      <div style="font-size:9px;letter-spacing:1px;color:var(--text-dim);margin-top:6px;margin-bottom:3px">DERNIER ÉVÉNEMENT</div>
+      <div id="smart-log-label" style="font-family:'Rajdhani',sans-serif;font-size:10px;color:#4a6fa5;min-height:28px">—</div>
+    </div>
+
+    <div class="panel-title" style="margin-top:4px">⬡ Vitesse animation</div>
+    <div class="speed-wrap">
+      <label>LENT</label>
+      <input type="range" class="neon-range" min="0.2" max="3" step="0.1" value="1"
+        oninput="setSpeed(this.value);this.style.setProperty('--val',((this.value-0.2)/(3-0.2)*100)+'%')"
+        style="--val:28%">
+      <label>RAPIDE</label>
+    </div>
+
+  </aside>
+
+  <!-- ══ BARRE INFÉRIEURE ══ -->
+  <div class="bottom-bar">
+    <div class="sensor-row" id="sensor-row"></div>
+    <div class="d-flex gap-2 align-items-center flex-wrap">
+      <div id="effect-label" style="font-family:'Orbitron',monospace;font-size:11px;color:var(--panel-title-color)">EFFET: ARC-EN-CIEL</div>
+      <button class="ctrl-btn" style="width:auto;padding:5px 12px" onclick="toggleAutoMode()">⚙ AUTO</button>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast-box" id="toast-box"></div>
+
+<!-- Mobile Drawer (visible only on small screens) -->
+<div class="mobile-drawer" id="mobile-drawer">
+  <div class="drawer-tabs">
+    <button class="drawer-tab active" onclick="showDrawer('parking',this)">⬡ PARKING</button>
+    <button class="drawer-tab" onclick="showDrawer('feux',this)">🚦 FEUX</button>
+    <button class="drawer-tab" onclick="showDrawer('effets',this)">💡 LED</button>
+    <button class="drawer-tab" onclick="showDrawer('simulation',this)">⚙ SIM</button>
+  </div>
+  <div class="drawer-content">
+    <!-- PARKING -->
+    <div class="drawer-section active" id="ds-parking">
+      <div class="info-card" style="margin-bottom:10px">
+        <div class="card-label">Places disponibles</div>
+        <div class="card-value" id="free-count-m">4</div>
+        <div class="card-sub">sur 6 places totales</div>
+        <div style="margin-top:6px"><div class="led-bar"><div class="led-bar-fill" id="park-bar-m" style="width:66%;background:linear-gradient(90deg,#39ff14,#00f5ff)"></div></div></div>
+      </div>
+      <div class="parking-grid" id="parking-grid-m" style="gap:4px"></div>
+    </div>
+    <!-- FEUX -->
+    <div class="drawer-section" id="ds-feux">
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button class="effect-btn active" onclick="setTraffic('auto',event)"><span class="eff-dot" style="background:#39ff14"></span>Auto cyclique</button>
+        <button class="effect-btn" onclick="setTraffic('manual',event)"><span class="eff-dot" style="background:#ffe000"></span>Manuel</button>
+      </div>
+      <div style="margin-top:8px;display:flex;flex-direction:column;gap:5px" id="manual-lights-m" class="d-none">
+        <button class="ctrl-btn danger" onclick="forceLight('r')">ROUGE</button>
+        <button class="ctrl-btn" style="border-color:rgba(255,224,0,0.4);color:var(--neon-yellow)" onclick="forceLight('y')">ORANGE</button>
+        <button class="ctrl-btn success" onclick="forceLight('g')">VERT</button>
+      </div>
+    </div>
+    <!-- EFFETS -->
+    <div class="drawer-section" id="ds-effets">
+      <div style="display:flex;flex-direction:column;gap:5px">
+        <button class="effect-btn active" id="meff-rainbow" onclick="setEffect('rainbow')"><span class="eff-dot" style="background:linear-gradient(90deg,red,orange,yellow,green,cyan)"></span>Arc-en-ciel</button>
+        <button class="effect-btn" id="meff-wave" onclick="setEffect('wave')"><span class="eff-dot" style="background:#ff8c00"></span>Vague orange</button>
+        <button class="effect-btn" id="meff-blink" onclick="setEffect('blink')"><span class="eff-dot" style="background:#ff3131"></span>Parking plein</button>
+        <button class="effect-btn" id="meff-emergency" onclick="setEffect('emergency')"><span class="eff-dot" style="background:linear-gradient(90deg,#ff3131,#0055ff)"></span>Urgence</button>
+        <button class="effect-btn" id="meff-chase" onclick="setEffect('chase')"><span class="eff-dot" style="background:#00f5ff"></span>Chenillard cyan</button>
+      </div>
+    </div>
+    <!-- SIMULATION -->
+    <div class="drawer-section" id="ds-simulation">
+      <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:10px">
+        <button class="ctrl-btn success" onclick="addCar()">+ Ajouter voiture</button>
+        <button class="ctrl-btn" onclick="simulateArrival()">🚗 Simuler arrivée</button>
+        <button class="ctrl-btn danger" onclick="clearCars()">✕ Effacer voitures</button>
+        <button class="ctrl-btn" onclick="parkRandom()">⬜ Garer aléatoire</button>
+        <button class="ctrl-btn danger" onclick="triggerEmergency()">🚨 Mode urgence</button>
+      </div>
+      <div class="panel-title">⬡ Vitesse</div>
+      <div class="speed-wrap" style="margin-top:6px">
+        <label>LENT</label>
+        <input type="range" class="neon-range" min="0.2" max="3" step="0.1" value="1"
+          oninput="setSpeed(this.value);this.style.setProperty('--val',((this.value-0.2)/(3-0.2)*100)+'%')"
+          style="--val:28%">
+        <label>RAPIDE</label>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Three.js -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.155.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+/* ════════════════════════════════════════════════════════
+   STATE
+   ════════════════════════════════════════════════════════ */
+const state = {
+  parkSlots: [
+    {id:'P1',occupied:false,dist:150,car:null},
+    {id:'P2',occupied:false,dist:148,car:null},
+    {id:'P3',occupied:false,dist:145,car:null},
+    {id:'P4',occupied:false,dist:143,car:null},
+    {id:'P5',occupied:false,dist:130,car:null},
+    {id:'P6',occupied:false,dist:118,car:null},
+  ],
+  effect:'rainbow',
+  trafficMode:'auto',
+  trafficPhase:'g', // r/y/g
+  trafficTimer:0,
+  trafficDur:{g:40,y:8,r:35},
+  carSpeed:1,
+  movingCars:[],
+  events:0,
+  autoMode:true,
+  startTime:Date.now(),
+  animFrame:0,
+  ledOffset:0,
+  emergencyActive:false,
+  fpsArr:[],lastFpsTime:Date.now(),fpsCount:0,
+  dayMode:false,
+  parkingAnimations:[],
+  smartCar: null,          // voiture intelligente va-et-vient
+  smartCarActive: false,   // mode activé
+  smartCarPhase: 'idle',   // 'patrol'|'approaching'|'parking'|'parked'|'exiting'|'idle'
+  smartCarPatrolDir: 1,    // direction sur route
+  smartCarWaitTimer: 0,    // délai avant sortie parking
+  smartCarSlot: -1,        // place occupée par la smart car
+  smartCarLog: [],         // historique actions
+  pedestrians: [],         // piétons actifs
+  pedestrianCrossing: false, // un piéton traverse actuellement
+  pedestrianPhase: 'red',   // feu piéton: 'red'|'green'
+  pedestrianTimer: 0,
+  pedestrianCycleDur: { red: 18, green: 7 },
+};
+
+/* ════════════════════════════════════════════════════════
+   THREE.JS SCENE
+   ════════════════════════════════════════════════════════ */
+const canvas = document.getElementById('three-canvas');
+const wrap   = document.getElementById('canvas-wrap');
+const renderer = new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050810);
+scene.fog = new THREE.FogExp2(0x050810, 0.018);
+
+const W = wrap.clientWidth, H = wrap.clientHeight||520;
+renderer.setSize(W,H);
+const camera = new THREE.PerspectiveCamera(55, W/H, 0.1, 300);
+camera.position.set(18, 22, 28);
+camera.lookAt(0, 0, 0);
+
+/* ── Lights ── */
+scene.add(new THREE.AmbientLight(0x0a1030, 1.5));
+const sun = new THREE.DirectionalLight(0x203060, 1.5);
+sun.position.set(10,20,10);
+sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.near=0.5;sun.shadow.camera.far=100;
+sun.shadow.camera.left=-30;sun.shadow.camera.right=30;
+sun.shadow.camera.top=30;sun.shadow.camera.bottom=-30;
+scene.add(sun);
+
+// Street lamps — illuminate the road at night
+const streetLampPositions = [
+  [-3,0,10],[-3,0,-10],[3,0,10],[3,0,-10],
+  [-3,0,20],[3,0,20],[-3,0,-20],[3,0,-20],
+  [10,0,0],[-10,0,0],[20,0,0],[-20,0,0]
+];
+const streetLamps = [];
+streetLampPositions.forEach(([x,y,z])=>{
+  const lamp = new THREE.PointLight(0xfff0cc, 1.8, 20);
+  lamp.position.set(x, 5, z);
+  scene.add(lamp);
+  streetLamps.push(lamp);
+  // lamp post visual
+  const post=new THREE.Mesh(new THREE.CylinderGeometry(.06,.08,5,6),new THREE.MeshStandardMaterial({color:0x334455}));
+  post.position.set(x,2.5,z);scene.add(post);
+  const bulb=new THREE.Mesh(new THREE.SphereGeometry(.18,8,8),
+    new THREE.MeshStandardMaterial({color:0xffffcc,emissive:0xffffcc,emissiveIntensity:3}));
+  bulb.position.set(x,5.1,z);scene.add(bulb);
+});
+
+// Parking area light
+const parkingLight = new THREE.PointLight(0xfff0cc, 2, 25);
+parkingLight.position.set(-17, 6, 1);
+scene.add(parkingLight);
+
+// Neon point lights (coloured glow at intersection)
+const neonLights = [];
+[[0x00f5ff,0,3,5],[0xff3131,-8,-1,3],[0x39ff14,8,-1,3]].forEach(([c,x,y,z])=>{
+  const l=new THREE.PointLight(c,2.5,22);l.position.set(x,y,z);
+  scene.add(l);neonLights.push(l);
+});
+
+/* ── Ground ── */
+const groundGeo = new THREE.PlaneGeometry(60,60);
+const groundMat = new THREE.MeshStandardMaterial({color:0x0d1020,roughness:0.9,metalness:0.1});
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;
+scene.add(ground);
+
+/* ── Road surface ── */
+const roadMeshes=[];
+const buildingMeshes=[];
+const foliageMeshes=[];
+const trunkMeshes=[];
+
+function makeRoad(w,l,x,z,ry=0){
+  const g=new THREE.BoxGeometry(w,0.12,l);
+  // Asphalt dark with slight color variation for realism
+  const m=new THREE.MeshStandardMaterial({color:0x1e2230,roughness:0.92,metalness:0.08});
+  const mesh=new THREE.Mesh(g,m);
+  mesh.position.set(x,0.06,z);
+  mesh.rotation.y=ry;
+  mesh.receiveShadow=true;
+  scene.add(mesh);
+  roadMeshes.push(mesh);
+  return mesh;
+}
+// Main roads: full length
+const mainRoadH = makeRoad(52,8.4, 0,0);   // route principale E/O
+const mainRoadV = makeRoad(8.4,52, 0,0);   // route principale N/S
+// Side asphalt extensions (parking access)
+makeRoad(14,8.4, -17, 0); // accès parking
+
+// Road edge curbs (raised slightly)
+function makeCurb(w,l,x,z,ry=0){
+  const g=new THREE.BoxGeometry(w,0.14,l);
+  const m=new THREE.MeshStandardMaterial({color:0x888899,roughness:0.7,metalness:0.05});
+  const mesh=new THREE.Mesh(g,m);
+  mesh.position.set(x,0.07,z);
+  mesh.rotation.y=ry;
+  scene.add(mesh);
+}
+// curbs along main road edges
+makeCurb(50,0.4, 0,-4.2);
+makeCurb(50,0.4, 0, 4.2);
+makeCurb(0.4,50, -4.2, 0);
+makeCurb(0.4,50, 4.2, 0);
+
+// Road marking helper - solid flat quad for better visibility
+function makeMarkingQuad(x,z,w,l,color=0xffffff,ry=0){
+  const g=new THREE.PlaneGeometry(w,l);
+  const m=new THREE.MeshStandardMaterial({color,roughness:0.4,metalness:0,emissive:color,emissiveIntensity:0.25});
+  const mesh=new THREE.Mesh(g,m);
+  mesh.rotation.x=-Math.PI/2;
+  mesh.rotation.z=ry;
+  mesh.position.set(x,0.13,z);
+  scene.add(mesh);
+  return mesh;
+}
+
+// Centre dashes — horizontal road (Z axis)
+for(let z=-22;z<22;z+=3.5) makeMarkingQuad(0,z,0.2,2.0,0xffffff);
+// Centre dashes — vertical road (X axis)  
+for(let x=-22;x<22;x+=3.5) makeMarkingQuad(x,0,2.0,0.2,0xffffff);
+
+// Lane divider dashes — horizontal road, 2 lanes each dir
+for(let z=-22;z<22;z+=3.5){
+  makeMarkingQuad(-1.8,z,0.12,1.8,0xcccccc);
+  makeMarkingQuad( 1.8,z,0.12,1.8,0xcccccc);
+}
+// Lane divider dashes — vertical road
+for(let x=-22;x<22;x+=3.5){
+  makeMarkingQuad(x,-1.8,1.8,0.12,0xcccccc);
+  makeMarkingQuad(x, 1.8,1.8,0.12,0xcccccc);
+}
+
+// Edge lines (solid yellow) — horizontal road
+makeMarkingQuad(0,-3.9,50,0.18,0xffdd00);
+makeMarkingQuad(0, 3.9,50,0.18,0xffdd00);
+// Edge lines — vertical road
+makeMarkingQuad(-3.9,0,0.18,50,0xffdd00);
+makeMarkingQuad( 3.9,0,0.18,50,0xffdd00);
+
+// Crosswalk at intersection - white stripes
+for(let i=0;i<5;i++){
+  const os = -2.5 + i*1.2;
+  // North crosswalk
+  makeMarkingQuad(os,4.5+0.5,0.7,1.0,0xffffff);
+  // South crosswalk
+  makeMarkingQuad(os,-4.5-0.5,0.7,1.0,0xffffff);
+  // East crosswalk
+  makeMarkingQuad(4.5+0.5,os,1.0,0.7,0xffffff);
+  // West crosswalk
+  makeMarkingQuad(-4.5-0.5,os,1.0,0.7,0xffffff);
+}
+
+// Stop lines at intersection
+makeMarkingQuad(0,-4.2,7,0.22,0xffffff); // south approach
+makeMarkingQuad(0, 4.2,7,0.22,0xffffff); // north approach
+makeMarkingQuad(-4.2,0,0.22,7,0xffffff); // west approach
+makeMarkingQuad( 4.2,0,0.22,7,0xffffff); // east approach
+
+// Parking lot access road marking
+makeMarkingQuad(-10.5,0, 0.18, 8, 0xffdd00); // parking entry line
+
+/* ── LED Strips 3D (3 bandes sur la route) ── */
+const LED_COUNT = 20;
+const ledMeshes = {b1:[],b2:[],b3:[]};
+
+function makeLEDStrip(xOffset, bandKey){
+  const leds=[];
+  for(let i=0;i<LED_COUNT;i++){
+    const g=new THREE.SphereGeometry(0.12,8,6);
+    const m=new THREE.MeshStandardMaterial({
+      color:0xffffff,emissive:0xffffff,emissiveIntensity:1.5,
+      roughness:0.2,metalness:0.5
+    });
+    const mesh=new THREE.Mesh(g,m);
+    mesh.position.set(xOffset, 0.15, -9.5 + i*(19/(LED_COUNT-1)));
+    mesh.castShadow=false;
+    scene.add(mesh);
+    leds.push(mesh);
+  }
+  ledMeshes[bandKey]=leds;
+}
+makeLEDStrip(-2.8,'b1');
+makeLEDStrip(0,'b2');
+makeLEDStrip(2.8,'b3');
+
+// LED Strips horizontal (croisement)
+const ledMeshesH = {h1:[],h2:[],h3:[]};
+function makeLEDStripH(zOffset, bandKey){
+  const leds=[];
+  for(let i=0;i<LED_COUNT;i++){
+    const g=new THREE.SphereGeometry(0.12,8,6);
+    const m=new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:1.5,roughness:0.2,metalness:0.5});
+    const mesh=new THREE.Mesh(g,m);
+    mesh.position.set(-9.5+i*(19/(LED_COUNT-1)),0.15,zOffset);
+    scene.add(mesh);
+    leds.push(mesh);
+  }
+  ledMeshesH[bandKey]=leds;
+}
+makeLEDStripH(-2.8,'h1');
+makeLEDStripH(0,'h2');
+makeLEDStripH(2.8,'h3');
+
+/* ── Parking ── */
+const parkPositions=[
+  [-20,-3],[-14,-3],
+  [-20, 1],[-14, 1],
+  [-20, 5],[-14, 5],
+];
+
+const parkingBase = new THREE.Mesh(
+  new THREE.BoxGeometry(14,0.1,18),
+  new THREE.MeshStandardMaterial({color:0x181c24,roughness:0.95,metalness:0.05,emissive:0x050608,emissiveIntensity:0.5})
+);
+parkingBase.position.set(-17,0.05,1);parkingBase.receiveShadow=true;
+scene.add(parkingBase);
+
+// Parking lot lane markings
+for(let pz=-7.5;pz<=8.5;pz+=4){
+  makeMarkingQuad(-17,pz, 13,0.15,0xffffff); // horizontal lane lines
+}
+makeMarkingQuad(-17,1, 0.15,17,0xffffff); // central aisle line
+
+// Bordure parking
+const borderGeo=new THREE.EdgesGeometry(new THREE.BoxGeometry(14,0.1,18));
+const borderMat=new THREE.LineBasicMaterial({color:0x00f5ff,opacity:.5,transparent:true});
+scene.add(new THREE.LineSegments(borderGeo,borderMat).translateX(-17).translateY(.05));
+
+// Numéros de places (petits panneaux)
+parkPositions.forEach(([px,pz],i)=>{
+  const pg=new THREE.BoxGeometry(0.8,0.5,0.06);
+  const pm=new THREE.MeshStandardMaterial({color:0x001a33, emissive:0x002244, emissiveIntensity:1.5});
+  const panel=new THREE.Mesh(pg,pm);
+  panel.position.set(px, 0.8, pz-2.5);
+  scene.add(panel);
+});
+
+// Places parking 3D
+const slotMeshes3D = [];
+parkPositions.forEach(([px,pz],i)=>{
+  const g=new THREE.BoxGeometry(4.5,0.06,4.5);
+  const m=new THREE.MeshStandardMaterial({color:0x1a2a1a,roughness:.9,emissive:0x001200,emissiveIntensity:0.4});
+  const mesh=new THREE.Mesh(g,m);
+  mesh.position.set(px,0.07,pz);
+  mesh.receiveShadow=true;
+  scene.add(mesh);
+  slotMeshes3D.push(mesh);
+
+  // Marquage blanc (solide et visible)
+  const lineGeo=new THREE.EdgesGeometry(g);
+  const lineMat=new THREE.LineBasicMaterial({color:0xffffff,opacity:.9,transparent:true});
+  const lines=new THREE.LineSegments(lineGeo,lineMat);
+  lines.position.copy(mesh.position);lines.position.y+=0.04;
+  scene.add(lines);
+
+  // Bandes blanches latérales
+  makeMarkingQuad(px-1.8, pz, 0.18, 4.5, 0xffffff);
+  makeMarkingQuad(px+1.8, pz, 0.18, 4.5, 0xffffff);
+});
+
+// Panneau parking entrée
+function makeSign(text3d, x,y,z){
+  const g=new THREE.BoxGeometry(3,.4,.12);
+  const m=new THREE.MeshStandardMaterial({color:0x001800,emissive:0x002200,emissiveIntensity:1});
+  const s=new THREE.Mesh(g,m);
+  s.position.set(x,y,z);scene.add(s);
+  // poteau
+  const p=new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,y,.8),new THREE.MeshStandardMaterial({color:0x223344}));
+  p.position.set(x,y/2,z);scene.add(p);
+  return s;
+}
+const parkSign = makeSign('P',  -10, 2.5, -8);
+const lightSign= makeSign('LED',-10, 2.5,  8);
+
+/* ── Pedestrian Traffic Lights (feux piétons) ── */
+const pedLightMeshes = []; // [{redDot, greenDot}]
+function makePedLight(x, z, ry=0){
+  const g = new THREE.Group();
+  // poteau fin
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,2.5,6),
+    new THREE.MeshStandardMaterial({color:0x223344}));
+  pole.position.y = 1.25; g.add(pole);
+  // boîtier
+  const box = new THREE.Mesh(new THREE.BoxGeometry(.28,.7,.18),
+    new THREE.MeshStandardMaterial({color:0x111820}));
+  box.position.y = 2.85; g.add(box);
+  // dot rouge
+  const redDot = new THREE.Mesh(new THREE.CircleGeometry(.08,12),
+    new THREE.MeshStandardMaterial({color:0xff2222,emissive:0xff0000,emissiveIntensity:3,side:THREE.DoubleSide}));
+  redDot.position.set(0, 3.05, 0.1); g.add(redDot);
+  // dot vert
+  const greenDot = new THREE.Mesh(new THREE.CircleGeometry(.08,12),
+    new THREE.MeshStandardMaterial({color:0x22ff44,emissive:0x00ff22,emissiveIntensity:0.1,side:THREE.DoubleSide}));
+  greenDot.position.set(0, 2.65, 0.1); g.add(greenDot);
+
+  g.position.set(x, 0, z);
+  g.rotation.y = ry;
+  scene.add(g);
+  pedLightMeshes.push({redDot, greenDot});
+}
+// Place pedestrian lights at each crosswalk corner
+makePedLight(5.2, 5.2);
+makePedLight(-5.2, 5.2, Math.PI);
+makePedLight(5.2, -5.2, Math.PI);
+makePedLight(-5.2, -5.2);
+
+/* ── Electrical Poles & 3-phase wires ── */
+function makeElecPole(x, z){
+  const g = new THREE.Group();
+  // main pole
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(.07,.09,7,6),
+    new THREE.MeshStandardMaterial({color:0x4a4a5a, roughness:.9}));
+  pole.position.y = 3.5; g.add(pole);
+  // cross arm
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(3,.12,.12),
+    new THREE.MeshStandardMaterial({color:0x5a5a6a}));
+  arm.position.y = 6.8; g.add(arm);
+  // insulators (3 phase)
+  [-1.1,0,1.1].forEach(ox=>{
+    const ins = new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,.2,8),
+      new THREE.MeshStandardMaterial({color:0xddccaa, roughness:.6}));
+    ins.position.set(ox,7.1,0); g.add(ins);
+  });
+  g.position.set(x,0,z);
+  scene.add(g);
+  return g;
+}
+
+// Pole positions along the road
+const polePairs = [
+  [5.5, -20],[5.5, -12],[5.5, 12],[5.5, 20],
+  [-5.5,-20],[-5.5,-12],[-5.5, 12],[-5.5, 20],
+];
+const poleGroups = polePairs.map(([x,z])=>makeElecPole(x,z));
+
+// 3-phase wires connecting poles (as thin tube lines)
+function makeWire(x1,y1,z1,x2,y2,z2,color=0x222233){
+  const pts=[new THREE.Vector3(x1,y1,z1),new THREE.Vector3(x2,y2,z2)];
+  const geo=new THREE.BufferGeometry().setFromPoints(pts);
+  const mat=new THREE.LineBasicMaterial({color,linewidth:1});
+  scene.add(new THREE.Line(geo,mat));
+}
+// Connect pairs along each side
+const wireOffsetsY = [6.95, 7.1, 7.25];
+[5.5,-5.5].forEach(px=>{
+  const zPairs=[[-20,-12],[-12,12],[12,20]]; // skip intersection zone
+  zPairs.forEach(([za,zb])=>{
+    wireOffsetsY.forEach((wy,wi)=>{
+      const xOff = [-1.1,0,1.1][wi];
+      makeWire(px+xOff,wy,za, px+xOff,wy,zb, [0x333344,0x334433,0x443333][wi]);
+    });
+  });
+});
+
+/* ── Building Windows (glowing at night) ── */
+const buildingWindowLights = [];
+function addBuildingWindows(bx,bz,bw,bh,bd){
+  const cols = Math.floor(bw/1.2);
+  const rows = Math.floor(bh/1.5);
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      if(Math.random()<0.3) continue; // some dark windows
+      const wx = bx - bw/2 + 0.6 + c*1.2;
+      const wy = 0.8 + r*1.5;
+      const wz = bz + bd/2 + 0.01;
+      const win = new THREE.Mesh(
+        new THREE.PlaneGeometry(.5,.6),
+        new THREE.MeshStandardMaterial({
+          color:0xffffcc,emissive:0xffee88,emissiveIntensity:0,
+          transparent:true,opacity:.9
+        })
+      );
+      win.position.set(wx,wy,wz);
+      scene.add(win);
+      buildingWindowLights.push(win);
+    }
+  }
+}
+addBuildingWindows(20,12,6,8,5);
+addBuildingWindows(22,-12,4,12,4);
+addBuildingWindows(-18,14,5,6,4);
+addBuildingWindows(-25,-12,6,10,5);
+addBuildingWindows(24,3,3,5,3);
+
+// Feux tricolores 3D
+function makeTrafficLight(x,z){
+  const g=new THREE.Group();
+  // poteau
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(.08,.08,4,8),new THREE.MeshStandardMaterial({color:0x334455}));
+  pole.position.y=2;g.add(pole);
+  // boîtier
+  const box=new THREE.Mesh(new THREE.BoxGeometry(.5,1.4,.4),new THREE.MeshStandardMaterial({color:0x1a2030}));
+  box.position.y=4.7;g.add(box);
+  // lampes
+  const lampColors=[0xff0000,0xffcc00,0x00ff44];
+  const lamps=[];
+  lampColors.forEach((c,i)=>{
+    const geo=new THREE.SphereGeometry(.14,12,12);
+    const mat=new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:.3,roughness:.3});
+    const mesh=new THREE.Mesh(geo,mat);
+    mesh.position.set(0,4.0+i*.48,0.22);
+    g.add(mesh);lamps.push(mesh);
+  });
+  g.position.set(x,.1,z);
+  scene.add(g);
+  return {group:g,lamps};
+}
+const trafficLights=[
+  makeTrafficLight(5,5),makeTrafficLight(-5,5),
+  makeTrafficLight(5,-5),makeTrafficLight(-5,-5)
+];
+
+/* ── Buildings / décor ── */
+function makeBuilding(x,z,w,h,d,color=0x0e1830){
+  const g=new THREE.BoxGeometry(w,h,d);
+  const m=new THREE.MeshStandardMaterial({color,roughness:.7,metalness:.2});
+  const mesh=new THREE.Mesh(g,m);
+  mesh.position.set(x,h/2,z);mesh.castShadow=true;mesh.receiveShadow=true;
+  mesh._nightColor=color;
+  scene.add(mesh);
+  buildingMeshes.push(mesh);
+  // windows
+  const wg=new THREE.EdgesGeometry(g);
+  const wm=new THREE.LineBasicMaterial({color:0x2a4a8a,opacity:.5,transparent:true});
+  const wl=new THREE.LineSegments(wg,wm);
+  wl.position.copy(mesh.position);
+  scene.add(wl);
+  return mesh;
+}
+makeBuilding(20,12,6,8,5);
+makeBuilding(22,-12,4,12,4,0x0a1020);
+makeBuilding(-18,14,5,6,4);
+makeBuilding(-25,-12,6,10,5,0x0e1225);
+makeBuilding(24,3,3,5,3);
+
+// Arbres stylisés
+function makeTree(x,z){
+  const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.12,.15,.8,6),new THREE.MeshStandardMaterial({color:0x2a1a0a}));
+  trunk.position.set(x,.4,z);scene.add(trunk);
+  trunkMeshes.push(trunk);
+  const foliage=new THREE.Mesh(new THREE.ConeGeometry(.6,1.6,7),new THREE.MeshStandardMaterial({color:0x0d3a1a,roughness:.9}));
+  foliage.position.set(x,1.6,z);scene.add(foliage);
+  foliageMeshes.push(foliage);
+}
+[[8,12],[8,-12],[-8,16],[-8,-16],[16,8],[16,-8]].forEach(([x,z])=>makeTree(x,z));
+
+/* ── Cars 3D ── */
+/* ═══════════════════════════════════════════════
+   MODÈLE 3D RÉALISTE — VOITURE STYLE MUSCLE/COMPACTE
+   Inspiré des formes classiques (capot long, toit plat,
+   rétroviseurs, grille, détails fins)
+   ═══════════════════════════════════════════════ */
+function makeCarBody(color=0x1a6fd4){
+  const g = new THREE.Group();
+  const bodyMat  = new THREE.MeshStandardMaterial({color, roughness:.25, metalness:.75});
+  const darkMat  = new THREE.MeshStandardMaterial({color:0x111318, roughness:.5, metalness:.3});
+  const chromeMat= new THREE.MeshStandardMaterial({color:0xcccccc, roughness:.1, metalness:1.0});
+  const glassMat = new THREE.MeshStandardMaterial({color:0x334466, transparent:true, opacity:.75, metalness:.6, roughness:.05});
+  const rubberMat= new THREE.MeshStandardMaterial({color:0x0a0a0a, roughness:.95, metalness:.0});
+  const rimMat   = new THREE.MeshStandardMaterial({color:0x222222, roughness:.3, metalness:.9});
+  const lightMat = new THREE.MeshStandardMaterial({color:0xffffee, emissive:0xffffcc, emissiveIntensity:3.5, roughness:.1});
+  const tailMat2 = new THREE.MeshStandardMaterial({color:0xff2020, emissive:0xff0000, emissiveIntensity:2.5, roughness:.1});
+
+  // ── CHASSIS (fond plat)
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.72,0.12,3.1), darkMat);
+  chassis.position.y = 0.06; g.add(chassis);
+
+  // ── CARROSSERIE PRINCIPALE (capot + coffre)
+  const main = new THREE.Mesh(new THREE.BoxGeometry(1.68,0.38,3.0), bodyMat);
+  main.position.y = 0.31; g.add(main);
+
+  // ── CAPOT (légèrement bombé, pentu à l'avant)
+  const hoodShape = new THREE.Shape();
+  hoodShape.moveTo(-0.84, 0); hoodShape.lineTo(0.84, 0);
+  hoodShape.lineTo(0.84, 0.08); hoodShape.lineTo(-0.84, 0.08); hoodShape.closePath();
+  const hoodGeo = new THREE.BoxGeometry(1.68, 0.09, 1.1);
+  const hood = new THREE.Mesh(hoodGeo, bodyMat);
+  hood.position.set(0, 0.535, 0.95); g.add(hood);
+
+  // ── COFFRE ARRIÈRE
+  const trunk = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.09, 0.7), bodyMat);
+  trunk.position.set(0, 0.535, -1.15); g.add(trunk);
+
+  // ── TOIT (flat top, style muscle)
+  const roofGeo = new THREE.BoxGeometry(1.5, 0.1, 1.3);
+  const roof = new THREE.Mesh(roofGeo, bodyMat);
+  roof.position.set(0, 0.95, -0.1); g.add(roof);
+
+  // ── PILIERS A (avant-toit)
+  [[-0.72, 0.48],[0.72, 0.48]].forEach(([px,pz])=>{
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.08,0.42,0.08), bodyMat);
+    pillar.position.set(px, 0.82, 0.57);
+    pillar.rotation.z = px<0 ? 0.18 : -0.18;
+    g.add(pillar);
+  });
+  // ── PILIERS C (arrière-toit)
+  [[-0.72],[0.72]].forEach(([px])=>{
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.08,0.38,0.08), bodyMat);
+    pillar.position.set(px, 0.82, -0.74);
+    pillar.rotation.z = px<0 ? -0.1 : 0.1;
+    g.add(pillar);
+  });
+
+  // ── PARE-BRISE AVANT (incliné)
+  const fwGeo = new THREE.PlaneGeometry(1.38, 0.42);
+  const fw = new THREE.Mesh(fwGeo, glassMat);
+  fw.position.set(0, 0.87, 0.56);
+  fw.rotation.x = -0.55; g.add(fw);
+
+  // ── LUNETTE ARRIÈRE (inclinée)
+  const rwGeo = new THREE.PlaneGeometry(1.38, 0.35);
+  const rw = new THREE.Mesh(rwGeo, glassMat);
+  rw.position.set(0, 0.85, -0.74);
+  rw.rotation.x = 0.45; g.add(rw);
+
+  // ── VITRES LATÉRALES
+  [[-0.755],[0.755]].forEach(([px])=>{
+    const sw = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.32), glassMat);
+    sw.position.set(px, 0.87, -0.08);
+    sw.rotation.y = Math.PI/2 * (px<0?-1:1); g.add(sw);
+  });
+
+  // ── GRILLE AVANT (style muscle)
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(1.45,0.22,0.06), darkMat);
+  grille.position.set(0, 0.26, 1.53); g.add(grille);
+  // barres de grille
+  for(let i=0;i<5;i++){
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.42,0.03,0.04), chromeMat);
+    bar.position.set(0, 0.18+i*0.04, 1.54); g.add(bar);
+  }
+  // Logo central
+  const badge = new THREE.Mesh(new THREE.BoxGeometry(0.2,0.1,0.04), chromeMat);
+  badge.position.set(0, 0.32, 1.56); g.add(badge);
+
+  // ── PARE-CHOC AVANT (chromé)
+  const fbump = new THREE.Mesh(new THREE.BoxGeometry(1.62,0.1,0.12), chromeMat);
+  fbump.position.set(0, 0.14, 1.57); g.add(fbump);
+
+  // ── PARE-CHOC ARRIÈRE
+  const rbump = new THREE.Mesh(new THREE.BoxGeometry(1.62,0.1,0.12), chromeMat);
+  rbump.position.set(0, 0.14, -1.56); g.add(rbump);
+
+  // ── FEUX AVANT (rectangulaires - style vintage)
+  [[-0.58,0.29,1.54],[0.58,0.29,1.54]].forEach(([hx,hy,hz])=>{
+    const lensOuter = new THREE.Mesh(new THREE.BoxGeometry(0.28,0.14,0.05), chromeMat);
+    lensOuter.position.set(hx,hy,hz); g.add(lensOuter);
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.22,0.09,0.04), lightMat);
+    lens.position.set(hx,hy,hz+0.01); g.add(lens);
+  });
+
+  // ── FEUX ARRIÈRE (rectangulaires rouges)
+  [[-0.58,0.29,-1.54],[0.58,0.29,-1.54]].forEach(([hx,hy,hz])=>{
+    const lensOuter = new THREE.Mesh(new THREE.BoxGeometry(0.28,0.14,0.05), chromeMat);
+    lensOuter.position.set(hx,hy,hz); g.add(lensOuter);
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.22,0.09,0.04), tailMat2);
+    lens.position.set(hx,hy,hz-0.01); g.add(lens);
+  });
+
+  // ── RÉTROVISEURS
+  [[-0.86,0.72,0.5],[0.86,0.72,0.5]].forEach(([mx,my,mz])=>{
+    const mirrorArm = new THREE.Mesh(new THREE.BoxGeometry(0.08,0.04,0.14), darkMat);
+    mirrorArm.position.set(mx,my,mz); g.add(mirrorArm);
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14,0.09,0.03), chromeMat);
+    mirror.position.set(mx+(mx<0?-0.06:0.06),my,mz); g.add(mirror);
+  });
+
+  // ── ROUES DÉTAILLÉES (pneu + jante 5 branches)
+  const wheelPositions = [
+    [-0.92, 0.27,  1.05],  // avant-gauche
+    [ 0.92, 0.27,  1.05],  // avant-droit
+    [-0.92, 0.27, -1.05],  // arrière-gauche
+    [ 0.92, 0.27, -1.05],  // arrière-droit
+  ];
+  wheelPositions.forEach(([wx,wy,wz])=>{
+    const wg = new THREE.Group();
+    // Pneu
+    const tyre = new THREE.Mesh(new THREE.CylinderGeometry(.27,.27,.22,20), rubberMat);
+    tyre.rotation.z = Math.PI/2; wg.add(tyre);
+    // Jante (disque)
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.14,20), rimMat);
+    rim.rotation.z = Math.PI/2; wg.add(rim);
+    // 5 branches jante
+    for(let b=0;b<5;b++){
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(.032,.15,.032), chromeMat);
+      spoke.rotation.z = Math.PI/2;
+      spoke.rotation.x = (b/5)*Math.PI*2;
+      spoke.position.y = Math.sin((b/5)*Math.PI*2)*0.09;
+      spoke.position.z = Math.cos((b/5)*Math.PI*2)*0.09;
+      wg.add(spoke);
+    }
+    // Centre jante
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,.16,10), chromeMat);
+    hub.rotation.z = Math.PI/2; wg.add(hub);
+    // Arche de roue (guard)
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(.27,.04,8,20,Math.PI), bodyMat);
+    arch.rotation.y = Math.PI/2; wg.add(arch);
+
+    wg._isTyreGroup = true;
+    wg.position.set(wx,wy,wz);
+    g.add(wg);
+  });
+
+  // ── DÉTAILS CARROSSERIE
+  // Ligne de caisse (chrome strip)
+  [[-0.845],[0.845]].forEach(([px])=>{
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.03,0.04,2.8), chromeMat);
+    strip.position.set(px,0.28,0); g.add(strip);
+  });
+  // Antenne toit
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(.008,.008,.4,4), chromeMat);
+  antenna.position.set(-0.4,1.02,-0.3); g.add(antenna);
+  // Poignées portes
+  [[-0.86,0.55,0.15],[0.86,0.55,0.15],[-0.86,0.55,-0.35],[0.86,0.55,-0.35]].forEach(([hx,hy,hz])=>{
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04,0.04,0.18), chromeMat);
+    handle.position.set(hx,hy,hz); g.add(handle);
+  });
+  // Lignes de portières
+  [[-0.855],[0.855]].forEach(([px])=>{
+    const door1 = new THREE.Mesh(new THREE.BoxGeometry(.01,.3,.98), darkMat);
+    door1.position.set(px,.36,.25); g.add(door1);
+    const door2 = new THREE.Mesh(new THREE.BoxGeometry(.01,.3,.7), darkMat);
+    door2.position.set(px,.36,-.5); g.add(door2);
+  });
+
+  g.castShadow = true;
+  g.receiveShadow = true;
+  // Tag so wheel spin works
+  g._isCarGroup = true;
+  return g;
+}
+
+/* ── Sidewalk tiles around intersection ── */
+const sidewalkMat = new THREE.MeshStandardMaterial({color:0x888899,roughness:0.85,metalness:0.05});
+[
+  // North sidewalk
+  {x:0, z:7.0, w:16, d:2.0},
+  // South sidewalk
+  {x:0, z:-7.0, w:16, d:2.0},
+  // East sidewalk
+  {x:7.0, z:0, w:2.0, d:16},
+  // West sidewalk
+  {x:-7.0, z:0, w:2.0, d:16},
+  // Corner pads
+  {x:7.0,  z:7.0,  w:2.0, d:2.0},
+  {x:-7.0, z:7.0,  w:2.0, d:2.0},
+  {x:7.0,  z:-7.0, w:2.0, d:2.0},
+  {x:-7.0, z:-7.0, w:2.0, d:2.0},
+].forEach(({x,z,w,d})=>{
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,0.1,d),sidewalkMat.clone());
+  m.position.set(x,0.05,z);
+  m.receiveShadow=true;
+  scene.add(m);
+});
+
+/* ════════════════════════════════════════════════════════
+   PIÉTONS — MODÈLES 3D + LOGIQUE DE TRAVERSÉE
+   ════════════════════════════════════════════════════════ */
+
+const PEDESTRIAN_COLORS = [0xee8833,0x3388ee,0xee3355,0x33cc88,0xcc88ee,0xeecc33];
+
+function makePedestrian(){
+  const g = new THREE.Group();
+  const skinColor = 0xd4956a;
+  const clothColor = PEDESTRIAN_COLORS[Math.floor(Math.random()*PEDESTRIAN_COLORS.length)];
+  const trouserColor = [0x223355,0x332211,0x112233,0x221133][Math.floor(Math.random()*4)];
+
+  // Corps
+  const body = new THREE.Mesh(new THREE.BoxGeometry(.22,.38,.16),
+    new THREE.MeshStandardMaterial({color:clothColor,roughness:.8}));
+  body.position.y = .58; body._isPedBody=true; g.add(body);
+
+  // Tête
+  const head = new THREE.Mesh(new THREE.SphereGeometry(.1,8,8),
+    new THREE.MeshStandardMaterial({color:skinColor,roughness:.7}));
+  head.position.y = .87; g.add(head);
+
+  // Jambes (avec pivot au genou)
+  [-.07,.07].forEach((ox,i)=>{
+    const legGroup = new THREE.Group();
+    legGroup.position.set(ox,.37,0);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(.09,.3,.09),
+      new THREE.MeshStandardMaterial({color:trouserColor,roughness:.9}));
+    leg.position.y = -.15;
+    legGroup.add(leg);
+    legGroup._isLeg = true;
+    legGroup._phase = i * Math.PI;
+    g.add(legGroup);
+  });
+
+  // Bras (avec pivot à l'épaule)
+  [-.15,.15].forEach((ox,i)=>{
+    const armGroup = new THREE.Group();
+    armGroup.position.set(ox,.72,0);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(.07,.26,.07),
+      new THREE.MeshStandardMaterial({color:clothColor,roughness:.8}));
+    arm.position.y = -.13;
+    armGroup.add(arm);
+    armGroup._isArm = true;
+    armGroup._phase = i * Math.PI + Math.PI;
+    g.add(armGroup);
+  });
+
+  g.castShadow = true;
+  return g;
+}
+
+/* Passages piétons — coordonnées exactes:
+   Route verticale: X de -4.2 à +4.2
+   Route horizontale: Z de -4.2 à +4.2
+   Trottoirs: à ±6 (bord extérieur)
+   Crosswalks at z=±5.5 (N/S) and x=±5.5 (E/W)
+*/
+const CROSSWALKS = [
+  { id:'north', axis:'x', fixedCoord:'z', fixedVal: 5.5, from:-3.5, to: 3.5 },
+  { id:'south', axis:'x', fixedCoord:'z', fixedVal:-5.5, from: 3.5, to:-3.5 },
+  { id:'east',  axis:'z', fixedCoord:'x', fixedVal: 5.5, from:-3.5, to: 3.5 },
+  { id:'west',  axis:'z', fixedCoord:'x', fixedVal:-5.5, from: 3.5, to:-3.5 },
+];
+
+function spawnPedestrian(){
+  if(state.pedestrians.length >= 8) return;
+
+  const cwIdx = Math.floor(Math.random()*CROSSWALKS.length);
+  const cw = CROSSWALKS[cwIdx];
+
+  const ped = makePedestrian();
+
+  // Start position: on sidewalk, at the start side of crosswalk
+  let startX, startZ, endX, endZ;
+  const offset = 1.8; // sidewalk offset from crosswalk edge
+
+  if(cw.axis === 'x'){
+    // Crossing horizontally (along X axis) at fixed Z
+    startX = cw.from;
+    startZ = cw.fixedVal + (cw.from < cw.to ? offset : -offset);
+    endX   = cw.to;
+    endZ   = cw.fixedVal + (cw.from < cw.to ? -offset : offset);
+  } else {
+    // Crossing along Z axis at fixed X
+    startZ = cw.from;
+    startX = cw.fixedVal + (cw.from < cw.to ? offset : -offset);
+    endZ   = cw.to;
+    endX   = cw.fixedVal + (cw.from < cw.to ? -offset : offset);
+  }
+
+  ped.position.set(startX, 0, startZ);
+  scene.add(ped);
+
+  const pedObj = {
+    mesh: ped,
+    cwIdx,
+    cw,
+    phase: 'waiting',
+    progress: 0,
+    startX, startZ,
+    endX,   endZ,
+    speed: 0.6 + Math.random()*0.5,
+    walkTime: 0,
+    waitTime: 1 + Math.random()*5,
+  };
+
+  state.pedestrians.push(pedObj);
+}
+
+// Spawn initial pedestrians
+for(let i=0;i<3;i++) setTimeout(()=>spawnPedestrian(), i*1500);
+setInterval(()=>{
+  if(state.pedestrians.length < 5) spawnPedestrian();
+}, 3500);
+
+/* ── Pedestrian lights update ── */
+function updatePedestrianLights(dt){
+  state.pedestrianTimer += dt * state.carSpeed;
+  const dur = state.pedestrianCycleDur[state.pedestrianPhase];
+
+  if(state.pedestrianTimer > dur){
+    state.pedestrianTimer = 0;
+    if(state.pedestrianPhase === 'red'){
+      // Only turn green when vehicles face red
+      if(state.trafficPhase === 'r'){
+        state.pedestrianPhase = 'green';
+      } else {
+        state.pedestrianTimer = dur - 1.5; // short delay, try again soon
+      }
+    } else {
+      state.pedestrianPhase = 'red';
+    }
+  }
+
+  const isGreen = state.pedestrianPhase === 'green';
+  pedLightMeshes.forEach(pl=>{
+    pl.redDot.material.emissiveIntensity   = isGreen ? 0.15 : 4.0;
+    pl.greenDot.material.emissiveIntensity = isGreen ? 4.0  : 0.15;
+  });
+
+  // Any pedestrian actively on a crosswalk?
+  state.pedestrianCrossing = state.pedestrians.some(p=>p.phase==='crossing');
+
+  // Update UI
+  const dot   = document.getElementById('ped-light-dot');
+  const lbl   = document.getElementById('ped-light-label');
+  const slbl  = document.getElementById('ped-status-label');
+  const pcnt  = document.getElementById('stat-peds');
+  if(dot && lbl){
+    if(isGreen){
+      dot.style.background='#39ff14'; dot.style.boxShadow='0 0 8px #39ff14';
+      lbl.textContent='PIÉTONS: TRAVERSÉE';
+      lbl.style.color='#39ff14';
+    } else {
+      dot.style.background='#ff3131'; dot.style.boxShadow='0 0 8px #ff3131';
+      lbl.textContent='PIÉTONS: ATTENTE';
+      lbl.style.color='#ff3131';
+    }
+  }
+  const crossing = state.pedestrians.filter(p=>p.phase==='crossing').length;
+  const waiting  = state.pedestrians.filter(p=>p.phase==='waiting').length;
+  if(slbl) slbl.textContent=`${crossing} traverse — ${waiting} attend`;
+  if(pcnt) pcnt.textContent = state.pedestrians.length;
+}
+
+/* ── Pedestrian movement ── */
+function updatePedestrians(dt){
+  const spd = state.carSpeed;
+
+  for(let i=state.pedestrians.length-1; i>=0; i--){
+    const p = state.pedestrians[i];
+
+    if(p.phase === 'waiting'){
+      p.waitTime -= dt * spd;
+      if(p.waitTime <= 0 && state.pedestrianPhase === 'green'){
+        p.phase = 'crossing';
+        p.progress = 0;
+      }
+      // Idle bob while waiting
+      p.mesh.position.y = Math.sin(Date.now()*0.003) * 0.015;
+    }
+    else if(p.phase === 'crossing'){
+      p.progress = Math.min(p.progress + dt * spd * p.speed * 0.12, 1);
+      const t = p.progress;
+
+      // Interpolate position along crosswalk
+      p.mesh.position.x = p.startX + (p.endX - p.startX) * t;
+      p.mesh.position.z = p.startZ + (p.endZ - p.startZ) * t;
+      p.mesh.position.y = 0;
+
+      // Face direction of travel
+      const dx = p.endX - p.startX;
+      const dz = p.endZ - p.startZ;
+      p.mesh.rotation.y = Math.atan2(dx, dz);
+
+      // Walk animation
+      p.walkTime = (p.walkTime||0) + dt * spd * 5;
+      const sw = Math.sin(p.walkTime);
+      p.mesh.children.forEach(ch=>{
+        if(ch._isLeg) ch.rotation.x = sw * Math.cos(ch._phase) * 0.55;
+        if(ch._isArm) ch.rotation.x = sw * Math.cos(ch._phase) * 0.35;
+      });
+
+      if(t >= 1){
+        p.phase = 'done';
+        // Remove after a moment
+        setTimeout(()=>{
+          scene.remove(p.mesh);
+          const idx = state.pedestrians.indexOf(p);
+          if(idx>=0) state.pedestrians.splice(idx,1);
+        }, 800);
+      }
+    }
+  }
+}
+const carColors=[0x1a6fd4,0xcc3333,0x228844,0xaa7700,0x553388,0xdd5500];
+state.parkSlots.forEach((slot,i)=>{
+  if(slot.occupied){
+    const [px,pz]=parkPositions[i];
+    const car=makeCarBody(carColors[i]);
+    car.position.set(px,0,pz);
+    car.rotation.y=Math.PI/2;
+    scene.add(car);
+    slot.car=car;
+  }
+});
+
+// ══════════════════════════════════════════════════════════
+//  SYSTÈME DE CIRCULATION — CODE DE LA ROUTE RESPECTÉ
+//
+//  Route N/S (axe Z), centrée X=0, largeur 8.4u
+//  ┌─────────────────────────────────┐
+//  │  X=-2 ▲ (montée Z+) voie gch   │  ← sens de circulation
+//  │  ─────────────────────────────  │
+//  │  X=+2 ▼ (descente Z-) voie dte │  ← sens opposé
+//  └─────────────────────────────────┘
+//
+//  Règle de dépassement de fin de route:
+//  ► Fin nord (z>+22): voiture TOURNE à droite (x: -2→+2), repart vers sud
+//  ► Fin sud  (z<-22): voiture TOURNE à droite (x: +2→-2), repart vers nord
+//  (Comme un circuit en anneau — jamais de marche arrière)
+// ══════════════════════════════════════════════════════════
+
+const ROAD_LANE_LEFT   = -2.0;  // voie montante  (direction Z+, nord)
+const ROAD_LANE_RIGHT  = +2.0;  // voie descendante (direction Z-, sud)
+const ROAD_ENTRY_X     = -4.0;  // bord gauche route (côté parking)
+const PARK_JUNCTION_X  = -10.5; // jonction route ↔ parking
+const ROAD_TURN_RADIUS = 1.5;   // espace pour le virage
+
+// État de voie pour les voitures
+const TURN_NONE   = 0; // conservé pour compatibilité (non utilisé)
+
+function spawnMovingCar(lane=0){
+  const car = makeCarBody(carColors[Math.floor(Math.random()*carColors.length)]);
+  // lane 0 = voie gauche (X=-2, direction Z+)
+  // lane 1 = voie droite (X=+2, direction Z-)
+  const x   = lane===0 ? ROAD_LANE_LEFT : ROAD_LANE_RIGHT;
+  const dir  = lane===0 ? 1 : -1;
+  // Étaler les voitures sur toute la longueur, ne pas spawner dans l'intersection
+  // et respecter la distance minimale avec les voitures existantes
+  let startZ, attempts = 0;
+  const MIN_SPAWN_DIST = 5.0;
+  do {
+    startZ = -21 + Math.random()*42;
+    attempts++;
+    if(attempts > 50) break; // éviter boucle infinie
+    // Vérifier si trop proche d'une autre voiture sur la même voie
+    const tooClose = state.movingCars.some(c=>
+      c.lane === lane && Math.abs(c.z - startZ) < MIN_SPAWN_DIST
+    );
+    if(!tooClose && Math.abs(startZ) >= 6) break;
+  } while(true);
+
+  car.position.set(x, 0.12, startZ);
+  car.rotation.y = dir > 0 ? 0 : Math.PI;
+  scene.add(car);
+  state.movingCars.push({
+    mesh: car, lane, x, dir,
+    z: startZ,
+    speed: 0.05 + Math.random()*0.04,
+    stopped: false,
+    parking: false, parkChecked: false,
+    turning: TURN_NONE,
+    turnProgress: 0,
+  });
+  updateStatCars();
+}
+
+// Voitures initiales: 2 par voie pour représenter la circulation
+spawnMovingCar(0); spawnMovingCar(0);
+spawnMovingCar(1); spawnMovingCar(1);
+
+/* ── Orbit / camera controls (manual) ── */
+let isDragging=false,lastMX=0,lastMY=0,camTheta=0.85,camPhi=0.5,camDist=40;
+let orbitEnabled=true;
+canvas.addEventListener('mousedown',e=>{isDragging=true;lastMX=e.clientX;lastMY=e.clientY});
+canvas.addEventListener('mousemove',e=>{
+  if(!isDragging||!orbitEnabled)return;
+  const dx=(e.clientX-lastMX)*.007;
+  const dy=(e.clientY-lastMY)*.007;
+  camTheta+=dx;camPhi=Math.max(.15,Math.min(1.4,camPhi+dy));
+  lastMX=e.clientX;lastMY=e.clientY;
+  updateCamera();
+});
+canvas.addEventListener('mouseup',()=>isDragging=false);
+canvas.addEventListener('wheel',e=>{
+  camDist=Math.max(10,Math.min(70,camDist+e.deltaY*.03));updateCamera();
+},{passive:true});
+// Touch
+canvas.addEventListener('touchstart',e=>{isDragging=true;lastMX=e.touches[0].clientX;lastMY=e.touches[0].clientY});
+canvas.addEventListener('touchmove',e=>{
+  if(!orbitEnabled)return;
+  const dx=(e.touches[0].clientX-lastMX)*.007;
+  const dy=(e.touches[0].clientY-lastMY)*.007;
+  camTheta+=dx;camPhi=Math.max(.15,Math.min(1.4,camPhi+dy));
+  lastMX=e.touches[0].clientX;lastMY=e.touches[0].clientY;
+  updateCamera();
+},{passive:true});
+canvas.addEventListener('touchend',()=>isDragging=false);
+
+function updateCamera(){
+  camera.position.x=camDist*Math.sin(camPhi)*Math.sin(camTheta);
+  camera.position.y=camDist*Math.cos(camPhi);
+  camera.position.z=camDist*Math.sin(camPhi)*Math.cos(camTheta);
+  camera.lookAt(0,0,0);
+}
+function resetCamera(){camTheta=0.85;camPhi=0.5;camDist=40;updateCamera()}
+function toggleOrbit(){orbitEnabled=!orbitEnabled;showToast(orbitEnabled?'Orbite activée':'Orbite désactivée')}
+const views=['Vue ISO','Vue haut','Vue côté'];let viewIdx=0;
+function cycleView(){
+  viewIdx=(viewIdx+1)%3;
+  if(viewIdx===0){camTheta=0.85;camPhi=0.5;camDist=40;}
+  else if(viewIdx===1){camTheta=0;camPhi=0.05;camDist=50;}
+  else{camTheta=Math.PI/2;camPhi=Math.PI/3;camDist=40;}
+  document.getElementById('view-mode-btn').textContent=views[viewIdx];
+  updateCamera();
+}
+
+function toggleDayMode(){
+  state.dayMode = !state.dayMode;
+  const btn = document.getElementById('day-mode-btn');
+  
+  if(state.dayMode){
+    document.body.classList.add('day-mode');
+    // Sky and fog
+    scene.background = new THREE.Color(0x6db3e8);
+    scene.fog = new THREE.Fog(0x9cc8e8, 80, 250);
+    // Lights
+    sun.color.set(0xfff8e8);
+    sun.intensity = 6;
+    scene.children.forEach(c=>{if(c.isAmbientLight) c.intensity=3.5});
+    neonLights.forEach(l=>l.intensity=0); // off in day
+    // Street lamps off in day
+    streetLamps.forEach(l=>l.intensity=0);
+    parkingLight.intensity=0;
+    // Building windows off
+    buildingWindowLights.forEach(w=>w.material.emissiveIntensity=0);
+    // Ground: grass green vivid
+    ground.material.color.set(0x4a9a3a);
+    ground.material.roughness = 0.85;
+    // Roads: bright concrete grey
+    roadMeshes.forEach(m=>{
+      m.material.color.set(0x4a4f5c);
+      m.material.roughness=0.88;
+      m.material.emissive=new THREE.Color(0.02,0.02,0.02);
+      m.material.emissiveIntensity=0.1;
+    });
+    // Parking base: bright asphalt
+    parkingBase.material.color.set(0x3d4250);
+    parkingBase.material.emissive=new THREE.Color(0.02,0.02,0.02);
+    parkingBase.material.emissiveIntensity=0.1;
+    // Parking slots: bright red/green
+    state.parkSlots.forEach((slot,i)=>{
+      const mesh=slotMeshes3D[i];
+      if(slot.occupied){mesh.material.color.set(0xcc1111);mesh.material.emissive=new THREE.Color(0.1,0,0);}
+      else{mesh.material.color.set(0x119922);mesh.material.emissive=new THREE.Color(0,0.1,0);}
+      mesh.material.emissiveIntensity=0.2;
+    });
+    // Buildings: lighter
+    buildingMeshes.forEach(m=>{
+      m.material.color.set(m._dayColor||0x8899aa);
+      m.material.emissive.set(0x112233);
+      m.material.emissiveIntensity=0.05;
+    });
+    // Trees: vibrant
+    foliageMeshes.forEach(m=>m.material.color.set(0x2a9a2a));
+    trunkMeshes.forEach(m=>m.material.color.set(0x5a3010));
+    // LEDs: turn OFF completely in day mode (road LED stop)
+    Object.values(ledMeshes).concat(Object.values(ledMeshesH)).forEach(strip=>
+      strip.forEach(led=>{
+        led.material.emissiveIntensity=0;
+        led.material.color.set(0x888888);
+        led.material.emissive.set(0x222222);
+      })
+    );
+    btn.textContent = '🌙 Nuit';
+    showToast('☀ Mode jour activé — LEDs route éteintes');
+  } else {
+    document.body.classList.remove('day-mode');
+    // Night
+    scene.background = new THREE.Color(0x020508);
+    scene.fog = new THREE.FogExp2(0x020508, 0.016);
+    sun.color.set(0x203060);
+    sun.intensity = 1.2;
+    scene.children.forEach(c=>{if(c.isAmbientLight) c.intensity=1.2});
+    neonLights.forEach((l,i)=>l.intensity=[2.5,2.5,2.5][i]);
+    // Street lamps on at night
+    streetLamps.forEach(l=>l.intensity=1.8);
+    parkingLight.intensity=2.5;
+    // Ground: dark
+    ground.material.color.set(0x0a0f18);
+    ground.material.roughness = 0.95;
+    // Roads: dark asphalt with subtle visibility
+    roadMeshes.forEach(m=>{
+      m.material.color.set(0x14181f);
+      m.material.roughness=0.9;
+      m.material.emissive=new THREE.Color(0.04,0.04,0.06);
+      m.material.emissiveIntensity=0.3;
+    });
+    // Parking base: dark with slight emissive to see it
+    parkingBase.material.color.set(0x0f1218);
+    parkingBase.material.emissive=new THREE.Color(0.04,0.04,0.06);
+    parkingBase.material.emissiveIntensity=0.25;
+    // Parking slots
+    updateSlotLights();
+    // Buildings: dark with glowing windows
+    buildingMeshes.forEach(m=>{m.material.color.set(m._nightColor||0x0e1830);m.material.emissive.set(0x050810);m.material.emissiveIntensity=0.3;});
+    // Building windows glow warm amber
+    buildingWindowLights.forEach(w=>{w.material.emissiveIntensity=0.7+Math.random()*0.8;});
+    // Trees: dark
+    foliageMeshes.forEach(m=>m.material.color.set(0x0d3a1a));
+    trunkMeshes.forEach(m=>m.material.color.set(0x2a1a0a));
+    btn.textContent = '☀ Jour';
+    showToast('🌙 Mode nuit — éclairage urbain activé');
+  }
+}
+
+/* ── LED color helpers ── */
+function hsvToRgb(h,s,v){
+  const i=Math.floor(h*6),f=h*6-i,p=v*(1-s),q=v*(1-f*s),t=v*(1-(1-f)*s);
+  const r=[v,q,p,p,t,v][i%6],g=[t,v,v,q,p,p][i%6],b=[p,p,t,v,v,q][i%6];
+  return new THREE.Color(r,g,b);
+}
+function lerpColor(a,b,t){return new THREE.Color(a).lerp(new THREE.Color(b),t)}
+
+/* ── Update LED effects ── */
+let ledPhase=0;
+function updateLEDs(dt){
+  // In day mode, LEDs are off — skip animation
+  if(state.dayMode) return;
+  
+  ledPhase+=dt*state.carSpeed;
+  const eff=state.effect;
+  const t=ledPhase;
+
+  const strips=[ledMeshes.b1,ledMeshes.b2,ledMeshes.b3,ledMeshesH.h1,ledMeshesH.h2,ledMeshesH.h3];
+
+  strips.forEach((strip,si)=>{
+    strip.forEach((led,i)=>{
+      let col=new THREE.Color(0xffffff);
+      let emi=1.5;
+
+      if(eff==='rainbow'){
+        const hue=((i/LED_COUNT)+(t*.3)+(si*.15))%1;
+        col=hsvToRgb(hue,1,1);emi=2;
+      }
+      else if(eff==='wave'){
+        const phase=(i/LED_COUNT*4+t*2)%(Math.PI*2);
+        const bright=.5+.5*Math.sin(phase);
+        col=new THREE.Color(1,.4,0).multiplyScalar(bright);emi=bright*2;
+      }
+      else if(eff==='blink'){
+        const on=Math.sin(t*4)>0;
+        col=on?new THREE.Color(1,.2,0):new THREE.Color(.05,.03,0);emi=on?2.5:.1;
+      }
+      else if(eff==='emergency'){
+        const side=(i%2===0)?0:1;
+        const phase=Math.floor(t*4)%4;
+        if(phase<2){col=side===0?new THREE.Color(1,0,0):new THREE.Color(0,.2,1);}
+        else{col=side===0?new THREE.Color(0,.2,1):new THREE.Color(1,0,0);}
+        emi=3;
+      }
+      else if(eff==='chase'){
+        const pos=((i/LED_COUNT)+t*.5)%1;
+        const b=Math.max(0,1-Math.abs(pos-.5)*10);
+        col=new THREE.Color(0,b*.8,b);emi=b*3;
+      }
+
+      led.material.color.copy(col);
+      led.material.emissive.copy(col);
+      led.material.emissiveIntensity=emi;
+    });
+  });
+
+  // Update side panel bars
+  updateLEDPanelBars(eff,t);
+}
+
+function updateLEDPanelBars(eff,t){
+  const labels={
+    rainbow:'ARC-EN-CIEL',wave:'VAGUE ORANGE',
+    blink:'PARKING PLEIN',emergency:'URGENCE',chase:'CHENILLARD'
+  };
+  document.getElementById('effect-label').textContent='EFFET: '+labels[eff];
+  const on=Math.sin(t*4)>0;
+  const w=eff==='blink'?(on?100:10):100;
+  document.getElementById('b1-bar').style.width=w+'%';
+  document.getElementById('b2-bar').style.width=w+'%';
+  document.getElementById('b3-bar').style.width=w+'%';
+}
+
+/* ── Traffic lights update ── */
+function updateTrafficLights(dt){
+  if(state.trafficMode!=='auto')return;
+  state.trafficTimer+=dt*state.carSpeed;
+  const dur=state.trafficDur[state.trafficPhase];
+  if(state.trafficTimer>dur){
+    state.trafficTimer=0;
+    if(state.trafficPhase==='g') state.trafficPhase='y';
+    else if(state.trafficPhase==='y') state.trafficPhase='r';
+    else state.trafficPhase='g';
+  }
+  applyTrafficPhase(state.trafficPhase);
+}
+function applyTrafficPhase(phase){
+  trafficLights.forEach(tl=>{
+    tl.lamps.forEach((lamp,i)=>{
+      const on=(i===2&&phase==='g')||(i===1&&phase==='y')||(i===0&&phase==='r');
+      lamp.material.emissiveIntensity=on?3:.15;
+    });
+  });
+  const r=document.getElementById('tl-r'),y=document.getElementById('tl-y'),g=document.getElementById('tl-g');
+  r.className='cl-dot'+(phase==='r'?' on-r':'');
+  y.className='cl-dot'+(phase==='y'?' on-y':'');
+  g.className='cl-dot'+(phase==='g'?' on-g':'');
+}
+
+/* ── Moving cars — CODE DE LA ROUTE STRICT ── */
+function updateCars(dt){
+  const maxSpeed = 0.13 * state.carSpeed;
+
+  state.movingCars.forEach(c=>{
+    if(c.parking) return;
+
+    const isRed    = state.trafficPhase === 'r';
+    const isYellow = state.trafficPhase === 'y';
+    const pedBlock = isPedBlocking(c);
+
+    // ── Détection distance sécurité entre voitures (même voie)
+    const MIN_SAFE_DIST = 3.5;
+    let blockedByCarAhead = false;
+    if(!c.parking){
+      for(const other of state.movingCars){
+        if(other === c || other.parking || other.lane !== c.lane) continue;
+        const distAhead = (other.z - c.z) * c.dir;
+        if(distAhead > 0 && distAhead < MIN_SAFE_DIST){
+          blockedByCarAhead = true;
+          break;
+        }
+      }
+    }
+
+    if(!c.stopped && !pedBlock && !blockedByCarAhead){
+      c.z += c.dir * maxSpeed;
+      c.mesh.position.z = c.z;
+      c.mesh.position.x = c.x;
+      c.mesh.rotation.y = c.dir > 0 ? 0 : Math.PI;
+
+      spinWheels(c.mesh, dt * state.carSpeed);
+
+      // ── Fin de route → disparition + réapparition à l'autre bout
+      if(c.dir > 0 && c.z > 24){
+        // Voie gauche (nord) → réapparaît au sud avec espace aléatoire
+        c.z = -24 - Math.random() * 4;
+        c.mesh.position.z = c.z;
+        c.parkChecked = false;
+      }
+      if(c.dir < 0 && c.z < -24){
+        // Voie droite (sud) → réapparaît au nord
+        c.z = 24 + Math.random() * 4;
+        c.mesh.position.z = c.z;
+        c.parkChecked = false;
+      }
+
+      // ── Feux rouges — ligne d'arrêt à ±4.5
+      if(c.dir > 0){
+        if((isRed||isYellow) && c.z > -11 && c.z < -4.5) c.stopped = true;
+      } else {
+        if((isRed||isYellow) && c.z < 11 && c.z > 4.5) c.stopped = true;
+      }
+
+      // ── Détection parking (voie gauche seulement, en montée)
+      if(!c.parkChecked && c.lane===0 && Math.abs(c.z)<3.5 && c.dir>0){
+        c.parkChecked = true;
+        const freeCount = state.parkSlots.filter((s,i)=>
+          !s.occupied && !state.parkingAnimations.some(a=>a.slotIndex===i)
+        ).length;
+        if(freeCount > 0 && Math.random() < 0.38) scheduleCarParking(c);
+        setTimeout(()=>{ if(c) c.parkChecked=false; }, 7000);
+      }
+
+    } else if(c.stopped && !pedBlock && !blockedByCarAhead){
+      if(c.dir > 0){
+        if(!(isRed||isYellow) || c.z <= -11 || c.z >= -4.5) c.stopped = false;
+      } else {
+        if(!(isRed||isYellow) || c.z >= 11 || c.z <= 4.5) c.stopped = false;
+      }
+    }
+  });
+}
+
+/* Faire tourner les roues (groupes _isTyreGroup) */
+function spinWheels(carMesh, dt){
+  carMesh.children.forEach(ch=>{
+    if(ch._isTyreGroup) ch.rotation.x -= dt * 4.5;
+  });
+}
+
+/* Check if a pedestrian is crossing in the path of this car (N/S road, Z axis) */
+function isPedBlocking(c){
+  if(!state.pedestrianCrossing) return false;
+  // N/S crosswalks at z = +5.5 and z = -5.5
+  const crossZs = [5.5, -5.5];
+  for(const cz of crossZs){
+    const dist = (cz - c.z) * c.dir;
+    if(dist > 0 && dist < 4.0){
+      // Is any pedestrian actually at this crosswalk on the road?
+      const pedOnCross = state.pedestrians.some(p=>{
+        if(p.phase !== 'crossing') return false;
+        // Pedestrian crossing N or S crosswalk (cw id 'north'/'south')
+        return (p.cw.id==='north'||p.cw.id==='south') &&
+               Math.abs(p.mesh.position.z - cz) < 1.2 &&
+               Math.abs(p.mesh.position.x) < 4.5; // on the road width
+      });
+      if(pedOnCross) return true;
+    }
+  }
+  return false;
+}
+
+function checkCarParkingOpportunity(c){
+  if(c.parking || c.lane!==0) return; // seule la voie gauche (proche parking) entre
+  const freeSlots = state.parkSlots
+    .map((s,i)=>({s,i}))
+    .filter(({s,i})=>!s.occupied && !state.parkingAnimations.some(a=>a.slotIndex===i));
+  if(freeSlots.length > 0 && Math.random() < 0.4){
+    scheduleCarParking(c);
+  }
+}
+
+function scheduleCarParking(c){
+  const freeSlots = state.parkSlots
+    .map((s,i)=>({s,i}))
+    .filter(({s,i})=>!s.occupied && !state.parkingAnimations.some(a=>a.slotIndex===i));
+  if(!freeSlots.length) return;
+
+  // Remplir les places du FOND (Z élevé) vers l'AVANT (proche entrée)
+  // parkPositions: P1=z-3, P2=z-3, P3=z1, P4=z1, P5=z5, P6=z5
+  // Entrée parking du côté Z faible → remplir d'abord les Z élevés (P5/P6 d'abord)
+  freeSlots.sort((a,b) => parkPositions[b.i][1] - parkPositions[a.i][1]);
+  const best = freeSlots[0];
+  const slotIdx = best.i;
+  const slot = state.parkSlots[slotIdx];
+  const [px, pz] = parkPositions[slotIdx];
+  const alleeX = -14.5;
+
+  slot.occupied = true;
+  slot.dist = 150;
+  slot.car = c.mesh;
+  c.parking = true;
+
+  updateSlotLights();
+  updateOccupiedCounter();
+  renderParkingGrid();
+  renderDistList();
+  renderSensorRow();
+
+  showToast(`🚗 Voiture → P${slotIdx+1} (place libre détectée)`);
+
+  // Chemin : voie gauche (X=-2) → bord route (X=-4) → jonction (X=-10.5) → allée (X=-14.5) → place
+  const path = [
+    {x: c.mesh.position.x, z: c.z},
+    {x: ROAD_ENTRY_X,      z: c.z},    // déplacer vers bord gauche route
+    {x: PARK_JUNCTION_X,   z: pz},     // aller à la hauteur de la place
+    {x: alleeX,            z: pz},     // allée parking
+    {x: px,                z: pz},     // place finale
+  ];
+
+  state.parkingAnimations.push({
+    slotIndex: slotIdx,
+    path,
+    progress: 0,
+    duration: 7.0,  // plus lent = conduite calme en parking
+    occupying: true,
+    onComplete: ()=>{
+      c.mesh.position.set(px, 0, pz);
+      c.mesh.rotation.y = Math.PI/2;
+      slot.dist = Math.floor(Math.random()*12)+3;
+      slot.car = c.mesh;
+      updateSlotLights();
+      renderParkingGrid();
+      renderDistList();
+      renderSensorRow();
+      state.events++;
+      document.getElementById('stat-events').textContent = state.events;
+
+      const waitTime = (4 + Math.random()*6) * 1000 / state.carSpeed;
+      setTimeout(()=>{
+        if(!state.movingCars.includes(c)) return;
+        exitCarFromParking(c, slotIdx, px, pz, alleeX);
+      }, waitTime);
+    }
+  });
+}
+
+function exitCarFromParking(c, slotIdx, px, pz, alleeX){
+  const slot = state.parkSlots[slotIdx];
+  slot.occupied = false;
+  slot.dist = 150;
+  slot.car = null;
+
+  updateSlotLights();
+  updateOccupiedCounter();
+  renderParkingGrid();
+  renderDistList();
+  renderSensorRow();
+
+  showToast(`🚗 Voiture quitte P${slotIdx+1}`);
+
+  // Retour : place → allée → jonction route → voie gauche
+  const returnZ = pz + (Math.random()>0.5 ? 4 : -4);
+  const path = [
+    {x: px,              z: pz},
+    {x: alleeX,          z: pz},
+    {x: PARK_JUNCTION_X, z: pz},
+    {x: ROAD_ENTRY_X,    z: returnZ},
+    {x: c.x,             z: returnZ},  // retour voie gauche X=-2
+  ];
+
+  state.parkingAnimations.push({
+    slotIndex: slotIdx,
+    path,
+    progress: 0,
+    duration: 6.5,  // sortie calme aussi
+    occupying: false,
+    onComplete: ()=>{
+      c.z = returnZ;
+      c.mesh.position.set(c.x, 0.12, returnZ);
+      c.lane = 0; c.x = ROAD_LANE_LEFT; c.dir = 1; // retour voie gauche montante
+      c.parking = false;
+      c.parkChecked = false;
+      c.turning = TURN_NONE;
+      c.mesh.rotation.y = 0;
+    }
+  });
+}
+
+// Auto-éjection si parking plein
+function autoEjectIfFull(){
+  const occupied = state.parkSlots.filter(s=>s.occupied);
+  if(occupied.length >= 6){
+    const candidates = state.parkSlots
+      .map((s,i)=>({s,i}))
+      .filter(({s})=>s.occupied && s.car && s.car !== state.smartCar);
+    if(candidates.length > 0){
+      const pick = candidates[Math.floor(Math.random()*candidates.length)];
+      const movCar = state.movingCars.find(c=>c.mesh===pick.s.car);
+      if(movCar){
+        const [px,pz] = parkPositions[pick.i];
+        exitCarFromParking(movCar, pick.i, px, pz, -14.5);
+        showToast(`⚡ Parking plein — voiture P${pick.i+1} éjectée automatiquement`);
+      }
+    }
+  }
+}
+setInterval(autoEjectIfFull, 8000);
+
+/* ════════════════════════════════════════════
+   ANIMATION PARKING — CHEMIN MULTI-ÉTAPES
+   Voiture vient de la route → allée → place
+   et fait le chemin inverse à la sortie
+   ════════════════════════════════════════════ */
+
+// Point d'entrée de l'allée parking (depuis la route)
+const PARK_ENTRY_X = -10.5; // bord de la route côté parking
+
+function buildEntryPath(slotIdx, occupying){
+  const [px, pz] = parkPositions[slotIdx];
+  const alleeX = -14.5;
+  if(occupying){
+    // Route (X=-2) → bord route (X=-4) → jonction (X=-10.5) → allée → place
+    return [
+      {x: -2.0,  z: pz},
+      {x: -4.0,  z: pz},
+      {x: -10.5, z: pz},
+      {x: alleeX, z: pz},
+      {x: px,     z: pz},
+    ];
+  } else {
+    // Place → allée → jonction → bord route → disparaît
+    return [
+      {x: px,     z: pz},
+      {x: alleeX, z: pz},
+      {x: -10.5,  z: pz},
+      {x: -4.0,   z: pz},
+      {x: -2.0,   z: pz},
+    ];
+  }
+}
+
+function easeInOut(t){ return t<.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
+
+function updateParkingAnimations(dt){
+  for(let idx = state.parkingAnimations.length-1; idx>=0; idx--){
+    const anim = state.parkingAnimations[idx];
+    const slot  = state.parkSlots[anim.slotIndex];
+    // Allow animations with onComplete to proceed even if slot.car is null (exit animations for road cars)
+    if(!slot.car && !anim.onComplete) { state.parkingAnimations.splice(idx,1); continue; }
+    // For animations without a car mesh to move, skip position update
+    const carMesh = slot.car;
+
+    // Durée par segment (répartition: 35% route→allée, 65% allée→place)
+    // Support 2 ou 3 segments selon longueur du chemin
+    let segDurations;
+    const totalSegs = anim.path.length - 1;
+    if(totalSegs === 4){
+      segDurations = anim.occupying ? [0.15, 0.20, 0.20, 0.45] : [0.40, 0.20, 0.20, 0.20];
+    } else if(totalSegs === 3){
+      segDurations = anim.occupying ? [0.20, 0.30, 0.50] : [0.45, 0.30, 0.25];
+    } else {
+      segDurations = anim.occupying ? [0.35, 0.65] : [0.55, 0.45];
+    }
+
+    anim.progress += dt / anim.duration;
+    const p = Math.min(anim.progress, 1);
+
+    // Déterminer le segment actif
+    let cumul = 0, seg = 0, localT = 0;
+    for(let s=0; s<totalSegs; s++){
+      const segLen = segDurations[s] || (1/totalSegs);
+      if(p <= cumul + segLen || s === totalSegs-1){
+        localT = easeInOut(Math.min((p - cumul)/segLen, 1));
+        seg = s;
+        break;
+      }
+      cumul += segLen;
+    }
+
+    const from = anim.path[seg];
+    const to   = anim.path[seg+1];
+    const cx   = from.x + (to.x - from.x)*localT;
+    const cz   = from.z + (to.z - from.z)*localT;
+    if(carMesh) carMesh.position.set(cx, 0, cz);
+
+    // Orientation voiture selon direction de déplacement
+    const dx = to.x - from.x, dz = to.z - from.z;
+    if(carMesh && Math.abs(dx)+Math.abs(dz) > 0.01)
+      carMesh.rotation.y = Math.atan2(dx, dz) + (anim.occupying ? 0 : Math.PI);
+
+    // Distance HC-SR04 en temps réel
+    const overallT = easeInOut(p);
+    if(anim.occupying){
+      slot.dist = Math.max(3, Math.round(180 - 177*overallT));
+    } else {
+      slot.dist = Math.min(200, Math.round(3 + 197*overallT));
+    }
+
+    // Animation terminée
+    if(p >= 1){
+      if(anim.onComplete){
+        // Callback custom (voiture intelligente)
+        state.parkingAnimations.splice(idx, 1);
+        anim.onComplete();
+      } else if(anim.occupying){
+        if(carMesh){
+          carMesh.position.set(anim.path[anim.path.length-1].x, 0, anim.path[anim.path.length-1].z);
+          carMesh.rotation.y = Math.PI/2;
+        }
+        slot.dist = Math.floor(Math.random()*12)+3;
+        state.parkingAnimations.splice(idx, 1);
+        updateSlotLights();
+        renderParkingGrid();
+        renderDistList();
+        renderSensorRow();
+      } else {
+        if(carMesh) carMesh.visible = false;
+        slot.dist = 120 + Math.floor(Math.random()*80);
+        state.parkingAnimations.splice(idx, 1);
+        updateSlotLights();
+        renderParkingGrid();
+        renderDistList();
+        renderSensorRow();
+      }
+    }
+  }
+}
+
+/* ── Parking slot lights ── */
+function updateSlotLights(){
+  state.parkSlots.forEach((slot,i)=>{
+    const mesh=slotMeshes3D[i];
+    if(state.dayMode){
+      if(slot.occupied){
+        mesh.material.color.set(0xcc1111);
+        mesh.material.emissive=new THREE.Color(0.05,0,0);
+        mesh.material.emissiveIntensity=0.1;
+      } else {
+        mesh.material.color.set(0x119922);
+        mesh.material.emissive=new THREE.Color(0,0.05,0);
+        mesh.material.emissiveIntensity=0.1;
+      }
+    } else {
+      if(slot.occupied){
+        mesh.material.color.set(0x1a0000);
+        mesh.material.emissive=new THREE.Color(0.3,0,0);
+        mesh.material.emissiveIntensity=.4;
+      } else {
+        mesh.material.color.set(0x001a00);
+        mesh.material.emissive=new THREE.Color(0,.3,0);
+        mesh.material.emissiveIntensity=.3;
+      }
+    }
+  });
+}
+
+/* ── FPS counter ── */
+let lastFpsTime=Date.now(),fpsCount=0;
+function updateFPS(){
+  fpsCount++;
+  const now=Date.now();
+  if(now-lastFpsTime>500){
+    document.getElementById('stat-fps').textContent=Math.round(fpsCount/(now-lastFpsTime)*1000);
+    fpsCount=0;lastFpsTime=now;
+  }
+}
+
+/* ── MAIN ANIMATION LOOP ── */
+let lastTime=performance.now();
+function animate(time){
+  requestAnimationFrame(animate);
+  const dt=Math.min((time-lastTime)/1000,.05);
+  lastTime=time;
+
+  // Neon light pulse (only visible at night)
+  const pTime=time*.001;
+  if(!state.dayMode){
+    neonLights[0].intensity=1.5+Math.sin(pTime*1.3)*.5;
+    neonLights[1].intensity=1.2+Math.sin(pTime*1.7)*.4;
+    neonLights[2].intensity=1.2+Math.sin(pTime*1.1)*.4;
+    // Very occasional window flicker
+    if(Math.random()<0.008){
+      const w=buildingWindowLights[Math.floor(Math.random()*buildingWindowLights.length)];
+      if(w) w.material.emissiveIntensity=Math.random()<0.5?0.1:1.2;
+    }
+  }
+
+  updateLEDs(dt);
+  updateTrafficLights(dt);
+  updatePedestrianLights(dt);
+  updatePedestrians(dt);
+  updateCars(dt);
+  updateParkingAnimations(dt);
+  updateSmartCar(dt);
+  updateFPS();
+
+  renderer.render(scene,camera);
+}
+animate(performance.now());
+
+/* ════════════════════════════════════════════════════════
+   UI — Parking grid
+   ════════════════════════════════════════════════════════ */
+function renderParkingGrid(){
+  const grid=document.getElementById('parking-grid');
+  const gridM=document.getElementById('parking-grid-m');
+  grid.innerHTML='';
+  if(gridM) gridM.innerHTML='';
+  state.parkSlots.forEach((slot,i)=>{
+    function makeSlotEl(){
+      const div=document.createElement('div');
+      // Slot en cours d'animation = semi-transparent
+      const animating = state.parkingAnimations.some(a=>a.slotIndex===i);
+      div.className='park-slot '+(slot.occupied?'occupe':'libre');
+      if(animating) div.style.opacity='0.7';
+      div.innerHTML=`<span class="car-icon">${slot.occupied?'🚗':'▢'}</span>
+        <div class="slot-id">${slot.id}</div>
+        <div class="slot-status">${animating?(slot.occupied?'ENTRÉE…':'SORTIE…'):(slot.occupied?'OCCUPÉ':'LIBRE')}</div>
+        <div class="slot-dist">${slot.dist}cm</div>`;
+      div.title=`Cliquer pour basculer ${slot.id}`;
+      div.onclick=()=>toggleSlot(i);
+      return div;
+    }
+    grid.appendChild(makeSlotEl());
+    if(gridM) gridM.appendChild(makeSlotEl());
+  });
+  updateOccupiedCounter();
+}
+
+function renderDistList(){
+  const dl=document.getElementById('dist-list');
+  dl.innerHTML='';
+  state.parkSlots.forEach(s=>{
+    const row=document.createElement('div');
+    row.style.cssText='display:flex;justify-content:space-between;align-items:center;font-family:"Orbitron",monospace;font-size:10px';
+    const col=s.occupied?'#ff3131':'#39ff14';
+    row.innerHTML=`<span style="color:#4a6fa5">${s.id}</span>
+      <span style="color:${col}">${s.dist}cm</span>
+      <span style="color:${col};font-size:9px">${s.occupied?'▐▐':'···'}</span>`;
+    dl.appendChild(row);
+  });
+}
+
+function renderSensorRow(){
+  const row=document.getElementById('sensor-row');
+  row.innerHTML='';
+  state.parkSlots.forEach((s,i)=>{
+    const chip=document.createElement('div');
+    chip.className='sensor-chip'+(s.occupied?' triggered':' active');
+    chip.id='sc-'+i;
+    chip.innerHTML=`<span class="sensor-dot"></span>SR04 #${i+1}`;
+    chip.title=`Distance: ${s.dist}cm`;
+    row.appendChild(chip);
+  });
+}
+
+/* ════════════════════════════════════════════════════════
+   ACTIONS — système parking refait
+   ════════════════════════════════════════════════════════ */
+
+function countOccupied(){ return state.parkSlots.filter(s=>s.occupied).length; }
+
+function updateOccupiedCounter(){
+  const total = state.parkSlots.length;
+  const free  = total - countOccupied();
+  document.getElementById('free-count').textContent = free;
+  const fm = document.getElementById('free-count-m');
+  if(fm) fm.textContent = free;
+  const pct = (free/total*100)+'%';
+  const col = free===0 ? 'linear-gradient(90deg,#ff3131,#cc0000)'
+            : free<=2  ? 'linear-gradient(90deg,#ff3131,#ff8c00)'
+            : free<=4  ? 'linear-gradient(90deg,#ff8c00,#ffe000)'
+            :             'linear-gradient(90deg,#39ff14,#00f5ff)';
+  ['park-bar','park-bar-m'].forEach(id=>{
+    const el=document.getElementById(id);
+    if(el){el.style.width=pct;el.style.background=col;}
+  });
+  // Panneau parking clignote rouge si plein
+  if(parkSign){
+    parkSign.material.emissive.set(free===0?0x440000:0x002200);
+    parkSign.material.emissiveIntensity = free===0 ? 3 : 1;
+  }
+  // Effet LED auto
+  if(state.autoMode){
+    if(free===0)     setEffect('blink');
+    else if(free<=2) setEffect('wave');
+    else if(state.emergencyActive) setEffect('emergency');
+    else             setEffect('rainbow');
+  }
+}
+
+function spawnParkingCar(slotIdx, occupying){
+  const slot = state.parkSlots[slotIdx];
+  // Annuler toute animation en cours sur ce slot
+  state.parkingAnimations = state.parkingAnimations.filter(a=>a.slotIndex!==slotIdx);
+
+  if(occupying){
+    if(!slot.car){
+      const car = makeCarBody(carColors[slotIdx % carColors.length]);
+      scene.add(car);
+      slot.car = car;
+    }
+    slot.car.visible = true;
+    const path = buildEntryPath(slotIdx, true);
+    slot.car.position.set(path[0].x, 0, path[0].z);
+    slot.car.rotation.y = 0;
+    state.parkingAnimations.push({ slotIndex:slotIdx, path, progress:0, duration:6.5, occupying:true });
+  } else {
+    if(!slot.car || !slot.car.visible) return;
+    const path = buildEntryPath(slotIdx, false);
+    slot.car.position.set(path[0].x, 0, path[0].z);
+    state.parkingAnimations.push({ slotIndex:slotIdx, path, progress:0, duration:6.0, occupying:false });
+  }
+}
+
+function toggleSlot(i){
+  // Bloquer si animation en cours
+  if(state.parkingAnimations.some(a=>a.slotIndex===i)){
+    showToast('⏳ Animation en cours…'); return;
+  }
+  const slot = state.parkSlots[i];
+  slot.occupied = !slot.occupied;
+  slot.dist = slot.occupied ? 150 : 10;
+
+  spawnParkingCar(i, slot.occupied);
+  showToast(slot.occupied ? `🚗 P${i+1} : Entrée` : `↩ P${i+1} : Sortie`);
+
+  state.events++;
+  document.getElementById('stat-events').textContent = state.events;
+  updateSlotLights();
+  updateOccupiedCounter();
+  renderParkingGrid();
+  renderDistList();
+  renderSensorRow();
+}
+
+function setEffect(eff){
+  state.effect=eff;
+  document.querySelectorAll('.effect-btn').forEach(b=>b.classList.remove('active'));
+  const btn=document.getElementById('eff-'+eff);
+  if(btn) btn.classList.add('active');
+  const mbtn=document.getElementById('meff-'+eff);
+  if(mbtn) mbtn.classList.add('active');
+}
+
+function setTraffic(mode,evt){
+  state.trafficMode=mode;
+  document.getElementById('manual-lights').className=mode==='manual'?'d-flex flex-column gap-2':'d-none';
+  const ml2=document.getElementById('manual-lights-m');
+  if(ml2) ml2.className=mode==='manual'?'':'d-none';
+  document.querySelectorAll('[onclick^="setTraffic"]').forEach(b=>b.classList.remove('active'));
+  if(evt&&evt.target){ const btn=evt.target.closest('.effect-btn'); if(btn) btn.classList.add('active'); }
+}
+function forceLight(phase){ state.trafficPhase=phase; applyTrafficPhase(phase); }
+
+function addCar(){
+  if(state.movingCars.length>=10){showToast('Maximum 10 voitures');return;}
+  // Count per lane, spawn in the lane with fewer cars
+  const leftCount  = state.movingCars.filter(c=>c.lane===0).length;
+  const rightCount = state.movingCars.filter(c=>c.lane===1).length;
+  spawnMovingCar(leftCount <= rightCount ? 0 : 1);
+  showToast('Voiture ajoutée en circulation');
+}
+function clearCars(){
+  state.movingCars.forEach(c=>scene.remove(c.mesh));
+  state.movingCars=[];
+  updateStatCars();
+  showToast('Voitures en circulation effacées');
+}
+function updateStatCars(){
+  document.getElementById('stat-cars').textContent=state.movingCars.length;
+}
+
+function parkRandom(){
+  const free=state.parkSlots.map((s,i)=>s.occupied?-1:i).filter(i=>i>=0);
+  if(!free.length){showToast('🔴 Parking plein !');return;}
+  const idx=free[Math.floor(Math.random()*free.length)];
+  toggleSlot(idx);
+}
+
+function simulateArrival(){
+  const free=state.parkSlots.map((s,i)=>s.occupied?-1:i).filter(i=>i>=0);
+  if(!free.length){showToast('🔴 Parking plein — aucune place disponible !');return;}
+  // Remplir du fond vers l'entrée (Z élevé en premier)
+  free.sort((a,b) => parkPositions[b][1] - parkPositions[a][1]);
+  const idx=free[0];
+  state.parkSlots[idx].occupied = true;
+  state.parkSlots[idx].dist = 150;
+  spawnParkingCar(idx, true);
+  state.events++;
+  document.getElementById('stat-events').textContent = state.events;
+  updateSlotLights();
+  updateOccupiedCounter();
+  renderParkingGrid();
+  renderDistList();
+  renderSensorRow();
+  showToast(`🚗 Arrivée simulée → P${idx+1}`);
+}
+
+function triggerEmergency(){
+  state.emergencyActive=!state.emergencyActive;
+  if(state.emergencyActive){
+    setEffect('emergency');
+    document.getElementById('sys-status').textContent='⚠ URGENCE';
+    document.getElementById('sys-status').parentElement.style.borderColor='rgba(255,49,49,.6)';
+    document.getElementById('sys-status').parentElement.style.color='var(--neon-red)';
+    showToast('🚨 Mode urgence activé');
+  } else {
+    setEffect('rainbow');
+    document.getElementById('sys-status').textContent='SYSTÈME ACTIF';
+    document.getElementById('sys-status').parentElement.style.borderColor='rgba(57,255,20,.4)';
+    document.getElementById('sys-status').parentElement.style.color='var(--neon-green)';
+    showToast('Mode normal rétabli');
+  }
+  state.events++;
+  document.getElementById('stat-events').textContent=state.events;
+}
+
+function setSpeed(v){state.carSpeed=parseFloat(v)}
+function toggleAutoMode(){
+  state.autoMode=!state.autoMode;
+  showToast(state.autoMode?'Mode auto activé':'Mode manuel');
+}
+
+
+/* ════════════════════════════════════════════════════════
+   VOITURE INTELLIGENTE — VA-ET-VIENT + DÉTECTION CAPTEUR
+   ════════════════════════════════════════════════════════
+   Comportement :
+   1. Patrouille sur la route (va-et-vient)
+   2. À chaque passage devant l'entrée parking (x=-10.5),
+      lit le capteur HC-SR04 de chaque place libre
+   3. Si une place est libre (dist > 80cm) → entre se garer
+   4. Après 6s garée → ressort sur la route et reprend la patrouille
+   5. Si parking plein → continue la patrouille + toast
+*/
+
+const SMART_PATROL_LANE_X = -2.0;   // voie gauche (proche parking)
+const SMART_PATROL_APPROACH_X = -3.5; // zone de détection capteur
+const SMART_ENTRY_X = -4.0;           // bord gauche route
+
+const SMART_PHASES = {
+  idle:       'INACTIF',
+  patrol:     'PATROUILLE',
+  sensing:    'LECTURE CAPTEUR',
+  approaching:'APPROCHE PARKING',
+  parking:    'STATIONNEMENT',
+  parked:     'GARÉ',
+  exiting:    'SORTIE PARKING',
+  full:       'PARKING PLEIN',
+};
+
+function smartLog(msg){
+  state.smartCarLog.unshift(msg);
+  if(state.smartCarLog.length > 5) state.smartCarLog.pop();
+  const el = document.getElementById('smart-log-label');
+  if(el) el.textContent = msg;
+}
+
+function updateSmartUI(){
+  const phase = document.getElementById('smart-phase-label');
+  const sensor = document.getElementById('smart-sensor-label');
+  if(!phase || !sensor) return;
+
+  const label = SMART_PHASES[state.smartCarPhase] || state.smartCarPhase.toUpperCase();
+  phase.textContent = label;
+
+  const freeSlots = state.parkSlots.filter(s => !s.occupied);
+  const freeDists = freeSlots.map(s => s.dist + 'cm').join(', ');
+
+  if(state.smartCarPhase === 'idle'){
+    sensor.textContent = 'EN ATTENTE';
+    sensor.style.color = '#4a6fa5';
+  } else if(state.smartCarPhase === 'sensing'){
+    const free = state.parkSlots.filter(s=>!s.occupied).length;
+    sensor.textContent = free > 0 ? free + ' PLACE(S) LIBRE(S)' : 'PARKING PLEIN';
+    sensor.style.color = free > 0 ? '#39ff14' : '#ff3131';
+  } else if(state.smartCarPhase === 'parked'){
+    sensor.textContent = 'SLOT P' + (state.smartCarSlot+1) + ' OCCUPÉ';
+    sensor.style.color = '#ff8c00';
+  } else {
+    sensor.textContent = freeSlots.length + '/' + state.parkSlots.length + ' LIBRE(S)';
+    sensor.style.color = freeSlots.length > 0 ? '#39ff14' : '#ff3131';
+  }
+
+  // bouton
+  const btn = document.getElementById('smart-car-btn');
+  if(btn){
+    if(state.smartCarActive){
+      btn.textContent = '🛑 Arrêter Voiture IA';
+      btn.style.borderColor = 'rgba(255,49,49,0.5)';
+      btn.style.color = 'var(--neon-red)';
+      btn.style.background = 'rgba(255,49,49,0.05)';
+    } else {
+      btn.textContent = '🤖 Voiture Intelligente';
+      btn.style.borderColor = 'rgba(0,245,255,0.5)';
+      btn.style.color = 'var(--neon-cyan)';
+      btn.style.background = 'rgba(0,245,255,0.05)';
+    }
+  }
+}
+
+function toggleSmartCar(){
+  if(state.smartCarActive){
+    // Arrêter
+    state.smartCarActive = false;
+    if(state.smartCar){
+      // Libérer la place si garée
+      if(state.smartCarSlot >= 0){
+        const sl = state.parkSlots[state.smartCarSlot];
+        sl.occupied = false;
+        sl.dist = 150;
+        if(sl.car && sl.car === state.smartCar) sl.car = null;
+        updateSlotLights();
+        updateOccupiedCounter();
+        renderParkingGrid();
+        renderDistList();
+        renderSensorRow();
+      }
+      scene.remove(state.smartCar);
+      state.smartCar = null;
+    }
+    state.smartCarPhase = 'idle';
+    state.smartCarSlot = -1;
+    // Annuler toute animation liée
+    state.parkingAnimations = state.parkingAnimations.filter(a => a.isSmartCar !== true);
+    updateSmartUI();
+    smartLog('Voiture IA désactivée');
+    showToast('🤖 Voiture intelligente arrêtée');
+  } else {
+    // Démarrer
+    state.smartCarActive = true;
+    state.smartCarPhase = 'patrol';
+    state.smartCarSlot = -1;
+    state.smartCarWaitTimer = 0;
+    state.smartCarPatrolDir = 1;
+    // Créer la voiture IA (couleur distinctive — blanc nacré)
+    const car = makeCarBody(0xf0f0ff);
+    // Ajouter indicateur IA (petit cube cyan sur le toit)
+    const aiTag = new THREE.Mesh(
+      new THREE.BoxGeometry(0.3, 0.15, 0.5),
+      new THREE.MeshStandardMaterial({color:0x00f5ff, emissive:0x00f5ff, emissiveIntensity:3})
+    );
+    aiTag.position.set(0, 1.05, 0);
+    car.add(aiTag);
+    car.position.set(SMART_PATROL_LANE_X, 0.1, -14);
+    car.rotation.y = 0;
+    scene.add(car);
+    state.smartCar = car;
+    updateSmartUI();
+    smartLog('Voiture IA démarrée — patrouille...');
+    showToast('🤖 Voiture intelligente activée !');
+  }
+}
+
+/* ── UPDATE boucle smart car ── */
+function updateSmartCar(dt){
+  if(!state.smartCarActive || !state.smartCar) return;
+  const car = state.smartCar;
+  const speed = 0.10 * state.carSpeed;
+
+  if(state.smartCarPhase === 'patrol'){
+    // Va-et-vient sur la route (Z de -14 à +14)
+    car.position.z += state.smartCarPatrolDir * speed;
+    car.rotation.y = state.smartCarPatrolDir > 0 ? 0 : Math.PI;
+
+    // Animation roues
+    car.children.forEach(ch => {
+      if(ch.geometry && ch.geometry.type === 'CylinderGeometry' && ch.position.y < 0.2)
+        ch.rotation.x += state.smartCarPatrolDir * 0.12 * state.carSpeed;
+    });
+
+    // Arrêt aux feux rouges/orange
+    const isRed = state.trafficPhase === 'r' || state.trafficPhase === 'y';
+    const z = car.position.z;
+    if(isRed && state.smartCarPatrolDir > 0 && z > -7 && z < -4.5){
+      car.position.z -= state.smartCarPatrolDir * speed; // reculer
+      return;
+    }
+
+    // ZONE DE DÉTECTION : près de l'entrée parking (z≈0, face au parking)
+    if(Math.abs(car.position.z) < 2 && state.smartCarPatrolDir > 0){
+      // Lire les capteurs
+      state.smartCarPhase = 'sensing';
+      updateSmartUI();
+      smartLog('📡 Lecture capteurs HC-SR04...');
+      showToast('📡 Voiture IA : lecture capteurs');
+      // Timeout court pour simulation réaliste
+      setTimeout(() => {
+        if(!state.smartCarActive) return;
+        const freeSlots = state.parkSlots
+          .map((s,i) => ({s, i}))
+          .filter(({s,i}) => !s.occupied && !state.parkingAnimations.some(a=>a.slotIndex===i));
+
+        if(freeSlots.length > 0){
+          // Trouver la place la plus au fond (Z élevé = loin de l'entrée)
+          freeSlots.sort((a,b) => parkPositions[b.i][1] - parkPositions[a.i][1]);
+          const best = freeSlots[0];
+          state.smartCarPhase = 'approaching';
+          state.smartCarSlot = best.i;
+          smartLog(`✅ Place P${best.i+1} libre (${best.s.dist}cm) → entrée`);
+          showToast(`🤖 Capteur: P${best.i+1} libre → stationnement`);
+          updateSmartUI();
+          startSmartCarParking();
+        } else {
+          // Parking plein → continuer patrouille
+          state.smartCarPhase = 'full';
+          smartLog('🔴 Parking plein — patrouille continue');
+          showToast('🔴 Voiture IA : parking plein, patrouille !');
+          updateSmartUI();
+          setTimeout(() => {
+            if(state.smartCarActive && state.smartCarPhase === 'full')
+              state.smartCarPhase = 'patrol';
+          }, 1500);
+        }
+      }, 800 / state.carSpeed);
+    }
+
+    // Demi-tour aux bords
+    if(car.position.z > 14)  state.smartCarPatrolDir = -1;
+    if(car.position.z < -14) state.smartCarPatrolDir = 1;
+
+  } else if(state.smartCarPhase === 'full'){
+    // Continuer la patrouille même en phase full
+    car.position.z += state.smartCarPatrolDir * speed;
+    car.rotation.y = state.smartCarPatrolDir > 0 ? 0 : Math.PI;
+    if(car.position.z > 14)  state.smartCarPatrolDir = -1;
+    if(car.position.z < -14) state.smartCarPatrolDir = 1;
+
+  } else if(state.smartCarPhase === 'parked'){
+    // Attente dans le parking
+    state.smartCarWaitTimer += dt;
+    const waitDuration = 5 / state.carSpeed; // 5s
+    if(state.smartCarWaitTimer >= waitDuration){
+      state.smartCarWaitTimer = 0;
+      smartLog(`🚗 P${state.smartCarSlot+1} → sortie vers route`);
+      showToast(`🤖 Voiture IA quitte P${state.smartCarSlot+1}`);
+      startSmartCarExit();
+    }
+  }
+  // 'approaching', 'parking', 'exiting' sont gérés par parkingAnimations
+}
+
+function startSmartCarParking(){
+  const slotIdx = state.smartCarSlot;
+  const slot = state.parkSlots[slotIdx];
+  const car = state.smartCar;
+  const [px, pz] = parkPositions[slotIdx];
+  const alleeX = -14.5;
+
+  // Marquer la place occupée par la smart car
+  slot.occupied = true;
+  slot.dist = 150;
+  slot.car = car;  // lier la voiture
+
+  updateSlotLights();
+  updateOccupiedCounter();
+  renderParkingGrid();
+  renderDistList();
+  renderSensorRow();
+
+  // Chemin : route (X=-2) → bord route (X=-4) → jonction (X=-10.5) → allée (X=-14.5) → place
+  const path = [
+    {x: car.position.x,  z: car.position.z},  // position actuelle sur route
+    {x: SMART_ENTRY_X,   z: car.position.z},  // bord gauche route
+    {x: -10.5,           z: pz},              // jonction route-parking, aligné Z
+    {x: alleeX,          z: pz},              // allée parking
+    {x: px,              z: pz},              // place finale
+  ];
+
+  state.smartCarPhase = 'parking';
+  updateSmartUI();
+
+  state.parkingAnimations.push({
+    slotIndex: slotIdx,
+    path,
+    progress: 0,
+    duration: 6.0,  // entrée calme voiture IA
+    occupying: true,
+    isSmartCar: true,
+    onComplete: () => {
+      car.position.set(px, 0, pz);
+      car.rotation.y = Math.PI/2;
+      slot.dist = Math.floor(Math.random()*8)+3;
+      slot.car = car;
+      state.smartCarPhase = 'parked';
+      state.smartCarWaitTimer = 0;
+      smartLog(`✅ Garé en P${slotIdx+1} — attente...`);
+      showToast(`🤖 Voiture IA garée en P${slotIdx+1}`);
+      updateSmartUI();
+      updateSlotLights();
+      renderParkingGrid();
+      renderDistList();
+      renderSensorRow();
+    }
+  });
+}
+
+function startSmartCarExit(){
+  const slotIdx = state.smartCarSlot;
+  const slot = state.parkSlots[slotIdx];
+  const car = state.smartCar;
+  const [px, pz] = parkPositions[slotIdx];
+  const alleeX = -14.5;
+
+  // Libérer la place
+  slot.occupied = false;
+  slot.dist = 150;
+  slot.car = null;
+
+  updateSlotLights();
+  updateOccupiedCounter();
+  renderParkingGrid();
+  renderDistList();
+  renderSensorRow();
+
+  const path = [
+    {x: px,                   z: pz},
+    {x: alleeX,               z: pz},
+    {x: -10.5,                z: pz},      // jonction route-parking
+    {x: SMART_ENTRY_X,        z: pz},      // bord route (X=-4)
+    {x: SMART_PATROL_LANE_X,  z: pz},      // retour voie gauche (X=-2)
+  ];
+
+  state.smartCarPhase = 'exiting';
+  updateSmartUI();
+
+  state.parkingAnimations.push({
+    slotIndex: slotIdx,
+    path,
+    progress: 0,
+    duration: 5.5,  // sortie calme voiture IA
+    occupying: false,
+    isSmartCar: true,
+    onComplete: () => {
+      // Replacer la voiture sur la voie et reprendre patrouille
+      car.position.set(SMART_PATROL_LANE_X, 0.1, pz);
+      car.visible = true;
+      state.smartCarPatrolDir = 1;
+      state.smartCarSlot = -1;
+      state.smartCarPhase = 'patrol';
+      smartLog('🔄 Retour sur route — patrouille');
+      showToast('🤖 Voiture IA reprend la patrouille');
+      updateSmartUI();
+    }
+  });
+}
+
+/* Patch updateParkingAnimations pour supporter onComplete et smart car */
+
+/* ── Uptime ── */
+setInterval(()=>{
+  const sec=Math.floor((Date.now()-state.startTime)/1000);
+  const h=String(Math.floor(sec/3600)).padStart(2,'0');
+  const m=String(Math.floor((sec%3600)/60)).padStart(2,'0');
+  const s=String(sec%60).padStart(2,'0');
+  document.getElementById('uptime-display').textContent=`UPTIME: ${h}:${m}:${s}`;
+  // Simulated distance variation
+  state.parkSlots.forEach(slot=>{
+    if(!slot.occupied) slot.dist=Math.max(80,Math.min(200,slot.dist+Math.round((Math.random()-.5)*5)));
+    else slot.dist=Math.max(3,Math.min(18,slot.dist+Math.round((Math.random()-.5)*2)));
+  });
+  renderDistList();
+},1000);
+
+/* ── Toast ── */
+function showToast(msg){
+  const box=document.getElementById('toast-box');
+  const t=document.createElement('div');
+  t.className='toast-item';t.textContent=msg;
+  box.appendChild(t);
+  setTimeout(()=>t.remove(),3200);
+}
+
+function showDrawer(id,el){
+  document.querySelectorAll('.drawer-section').forEach(s=>s.classList.remove('active'));
+  document.querySelectorAll('.drawer-tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById('ds-'+id).classList.add('active');
+  el.classList.add('active');
+}
+
+/* ── Resize ── */
+window.addEventListener('resize',()=>{
+  const w=wrap.clientWidth,h=wrap.clientHeight||520;
+  renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();
+});
+
+/* ── INIT ── */
+// Au démarrage : 2 voitures arrivent par animation dans les places du fond (P5 et P6)
+updateSlotLights();
+renderParkingGrid();
+renderDistList();
+renderSensorRow();
+updateOccupiedCounter();
+applyTrafficPhase('g');
+showToast('🚦 Système ESP32 démarré');
+setTimeout(()=>showToast('💡 Cliquer sur P1-P6 pour garer/sortir'),900);
+
+// Animer l'arrivée de 2 voitures dans les places du fond après 2 secondes
+setTimeout(()=>{
+  // P5 (index 4) — fond gauche
+  const slot5 = state.parkSlots[4];
+  const [px5, pz5] = parkPositions[4];
+  const car5 = makeCarBody(carColors[1]); // rouge
+  scene.add(car5);
+  slot5.car = car5;
+  slot5.occupied = true;
+  slot5.dist = 150;
+  car5.position.set(-2.0, 0, pz5);
+  car5.rotation.y = 0;
+  car5.visible = true;
+  const path5 = [
+    {x:-2.0, z:pz5},
+    {x:-4.0, z:pz5},
+    {x:-10.5, z:pz5},
+    {x:-14.5, z:pz5},
+    {x:px5,   z:pz5},
+  ];
+  state.parkingAnimations.push({
+    slotIndex:4, path:path5, progress:0, duration:7.0, occupying:true,
+    onComplete:()=>{
+      car5.position.set(px5,0,pz5);
+      car5.rotation.y = Math.PI/2;
+      slot5.dist = Math.floor(Math.random()*8)+3;
+      updateSlotLights(); renderParkingGrid(); renderDistList(); renderSensorRow();
+    }
+  });
+  updateSlotLights(); updateOccupiedCounter(); renderParkingGrid(); renderDistList(); renderSensorRow();
+}, 2000);
+
+setTimeout(()=>{
+  // P6 (index 5) — fond droite
+  const slot6 = state.parkSlots[5];
+  const [px6, pz6] = parkPositions[5];
+  const car6 = makeCarBody(carColors[4]); // violet
+  scene.add(car6);
+  slot6.car = car6;
+  slot6.occupied = true;
+  slot6.dist = 150;
+  car6.position.set(-2.0, 0, pz6);
+  car6.rotation.y = 0;
+  car6.visible = true;
+  const path6 = [
+    {x:-2.0, z:pz6},
+    {x:-4.0, z:pz6},
+    {x:-10.5, z:pz6},
+    {x:-14.5, z:pz6},
+    {x:px6,   z:pz6},
+  ];
+  state.parkingAnimations.push({
+    slotIndex:5, path:path6, progress:0, duration:7.0, occupying:true,
+    onComplete:()=>{
+      car6.position.set(px6,0,pz6);
+      car6.rotation.y = Math.PI/2;
+      slot6.dist = Math.floor(Math.random()*8)+3;
+      updateSlotLights(); renderParkingGrid(); renderDistList(); renderSensorRow();
+    }
+  });
+  updateSlotLights(); updateOccupiedCounter(); renderParkingGrid(); renderDistList(); renderSensorRow();
+}, 4500);
+</script>
+</body>
+</html>
